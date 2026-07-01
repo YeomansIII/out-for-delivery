@@ -62,7 +62,7 @@ struct EditDiaperView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Type") {
+                Section {
                     Picker("Type", selection: $kind) {
                         ForEach(DiaperKind.allCases, id: \.self) { kind in
                             Text(kind.label).tag(kind)
@@ -70,6 +70,7 @@ struct EditDiaperView: View {
                     }
                     .pickerStyle(.segmented)
                 }
+                .listRowBackground(Color.clear)
 
                 if kind.hasStool {
                     Section("Color") {
@@ -106,22 +107,51 @@ struct EditDiaperView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        onSave(Draft(
-                            timestamp: timestamp,
-                            kind: kind,
-                            color: kind.hasStool ? color : nil,
-                            consistency: kind.hasStool ? consistency : nil,
-                            note: note
-                        ))
-                        dismiss()
-                    }
-                }
+            }
+            .safeAreaInset(edge: .bottom) { saveBar }
+        }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+    }
+
+    // MARK: - Save
+
+    private var saveBar: some View {
+        VStack(spacing: 8) {
+            Button {
+                onSave(Draft(
+                    timestamp: timestamp,
+                    kind: kind,
+                    color: kind.hasStool ? color : nil,
+                    consistency: kind.hasStool ? consistency : nil,
+                    note: note
+                ))
+                dismiss()
+            } label: {
+                Text("Save diaper")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glassProminent)
+            .tint(NewbornEvent.diaper.tint)
+            .controlSize(.large)
+
+            if let attribution {
+                Text(attribution)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
+        .background(.bar)
+    }
+
+    /// Quiet "Logging by NAME" line; nil for solo users (no name resolved).
+    private var attribution: String? {
+        guard let name = CurrentUserIdentity.shared.currentLoggedByName, !name.isEmpty else { return nil }
+        return "Logging by \(name)"
     }
 
     /// A row of tappable stool-color swatches with a selection ring (Epic 10.2).

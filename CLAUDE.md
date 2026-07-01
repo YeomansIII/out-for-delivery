@@ -49,6 +49,7 @@ Three `@MainActor` singletons are referenced directly as `.shared` rather than i
 - SwiftUI + Observation (`@Observable`); **no Combine** — use async/await.
 - Liquid Glass is functional layer only; medical numbers and primary controls stay solid, literal, and legible (monospaced digits for timers). Use `DocumentationSearch` for Liquid Glass / new SwiftUI / FoundationModels APIs rather than assuming.
 - Keep changes scoped to the request; don't refactor unrelated areas.
+- **Git**: commit directly to `main` unless told otherwise — don't create a feature branch for routine work. Still only commit/push when asked.
 
 ## Docs
 

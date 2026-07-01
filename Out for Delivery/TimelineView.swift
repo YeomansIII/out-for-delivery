@@ -193,7 +193,7 @@ struct BabyTimelineView: View {
     private func sheetContent(_ which: TimelineSheet) -> some View {
         switch which {
         case .createFeed:
-            EditFeedView(creating: .bottle) { draft in
+            EditFeedView(creating: baby.defaultFeedKind ?? .bottle, baby: baby) { draft in
                 FeedService.shared.addFeed(
                     for: baby.id,
                     timestamp: draft.timestamp,
@@ -241,7 +241,7 @@ struct BabyTimelineView: View {
                 )
             }
         case .createPump:
-            EditPumpView { draft in
+            EditPumpView(baby: baby) { draft in
                 PumpService.shared.addPump(
                     for: baby.id,
                     timestamp: draft.timestamp,

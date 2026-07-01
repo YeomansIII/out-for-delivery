@@ -46,6 +46,9 @@ struct EditFeedView: View {
     }
 
     private let navTitle: String
+    /// The baby whose per-baby presets and entry defaults this editor honors (Epic 16).
+    /// nil falls back to the seeded, unit-derived defaults.
+    private let baby: Baby?
     let onSave: (Draft) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -62,22 +65,25 @@ struct EditFeedView: View {
 
     private var unit: VolumeUnit { appState.volumeUnit }
 
-    /// Create a new feed of `kind`, defaulting to now with no amount yet.
-    init(creating kind: FeedKind, onSave: @escaping (Draft) -> Void) {
+    /// Create a new feed of `kind`, defaulting to now. A bottle feed pre-fills the
+    /// baby's default volume and content (stories 16.2 / 16.3); nursing ignores them.
+    init(creating kind: FeedKind, baby: Baby? = nil, onSave: @escaping (Draft) -> Void) {
         self.navTitle = "Log Feed"
+        self.baby = baby
         self.onSave = onSave
         _timestamp = State(initialValue: Date())
         _mode = State(initialValue: kind == .breast ? .nursing : .bottle)
-        _volumeML = State(initialValue: 0)
-        _bottle = State(initialValue: nil)
+        _volumeML = State(initialValue: baby?.defaultBottleVolumeML ?? 0)
+        _bottle = State(initialValue: baby?.defaultBottleContent)
         _leftMinutes = State(initialValue: 0)
         _rightMinutes = State(initialValue: 0)
         _note = State(initialValue: "")
     }
 
-    /// Edit an existing feed.
-    init(editing feed: Feed, onSave: @escaping (Draft) -> Void) {
+    /// Edit an existing feed. Presets follow the feed's baby unless one is passed.
+    init(editing feed: Feed, baby: Baby? = nil, onSave: @escaping (Draft) -> Void) {
         self.navTitle = "Edit Feed"
+        self.baby = baby ?? feed.baby
         self.onSave = onSave
         _timestamp = State(initialValue: feed.timestamp)
         _mode = State(initialValue: feed.feedKind == .breast ? .nursing : .bottle)
@@ -214,10 +220,11 @@ struct EditFeedView: View {
         unit == .ounces ? unit.toMilliliters(0.5) : 5
     }
 
-    /// Quick presets in canonical ml, derived from the entry unit's common amounts.
+    /// Quick presets in canonical ml: the baby's custom bottle-volume chips, or the
+    /// seeded, unit-derived defaults (stories 16.1 / 16.9).
     private var presetsML: [Double] {
-        let values: [Double] = unit == .ounces ? [2, 3, 4] : [60, 90, 120]
-        return values.map { unit.toMilliliters($0) }
+        baby?.bottleVolumePresetsML(unit: unit)
+            ?? BabyPreferences.defaultBottleVolumesML(unit: unit)
     }
 
     // MARK: - Bottle type (formula vs expressed breast milk)

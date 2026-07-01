@@ -33,6 +33,9 @@ struct EditPumpView: View {
     }
 
     private let navTitle: String
+    /// The baby whose per-baby pump presets this editor honors (Epic 16). nil falls
+    /// back to the seeded, unit-derived defaults.
+    private let baby: Baby?
     let onSave: (Draft) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -53,8 +56,9 @@ struct EditPumpView: View {
     private var unit: VolumeUnit { appState.volumeUnit }
 
     /// Create a new session, defaulting to per-side entry at now.
-    init(creating: Void = (), onSave: @escaping (Draft) -> Void) {
+    init(creating: Void = (), baby: Baby? = nil, onSave: @escaping (Draft) -> Void) {
         self.navTitle = "Log Pump"
+        self.baby = baby
         self.onSave = onSave
         _timestamp = State(initialValue: Date())
         _entryMode = State(initialValue: .perSide)
@@ -65,9 +69,10 @@ struct EditPumpView: View {
         _note = State(initialValue: "")
     }
 
-    /// Edit an existing session.
-    init(editing pump: Pump, onSave: @escaping (Draft) -> Void) {
+    /// Edit an existing session. Presets follow the session's baby unless one is passed.
+    init(editing pump: Pump, baby: Baby? = nil, onSave: @escaping (Draft) -> Void) {
         self.navTitle = "Edit Pump"
+        self.baby = baby ?? pump.baby
         self.onSave = onSave
         _timestamp = State(initialValue: pump.timestamp)
         // A session stored as a combined total opens in combined mode; otherwise per-side.
@@ -301,6 +306,12 @@ struct EditPumpView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            HStack(spacing: 8) {
+                ForEach(durationPresets, id: \.self) { minutes in
+                    durationChip(minutes)
+                }
+                Spacer(minLength: 0)
+            }
             Button {
                 startTiming()
             } label: {
@@ -308,6 +319,19 @@ struct EditPumpView: View {
             }
             .tint(NewbornEvent.pump.tint)
         }
+    }
+
+    private func durationChip(_ minutes: Int) -> some View {
+        let isSelected = durationMinutes == minutes
+        return Button {
+            durationMinutes = minutes
+        } label: {
+            Text("\(minutes)m")
+                .font(.subheadline.weight(.medium).monospacedDigit())
+                .frame(minWidth: 34)
+        }
+        .buttonStyle(.bordered)
+        .tint(isSelected ? NewbornEvent.pump.tint : .secondary)
     }
 
     private func startTiming() {
@@ -397,9 +421,16 @@ struct EditPumpView: View {
         unit == .ounces ? unit.toMilliliters(0.5) : 5
     }
 
-    /// Quick presets in canonical ml for the combined total, derived from the unit.
+    /// Quick presets in canonical ml for the combined total: the baby's custom
+    /// pump-volume chips, or the seeded, unit-derived defaults (stories 16.5 / 16.9).
     private var presetsML: [Double] {
-        let values: [Double] = unit == .ounces ? [2, 4, 6] : [60, 120, 180]
-        return values.map { unit.toMilliliters($0) }
+        baby?.pumpVolumePresetsML(unit: unit)
+            ?? BabyPreferences.defaultPumpVolumesML(unit: unit)
+    }
+
+    /// Quick presets (whole minutes) for the duration: the baby's custom chips, or the
+    /// seeded defaults (stories 16.4 / 16.9).
+    private var durationPresets: [Int] {
+        baby?.pumpDurationPresets() ?? BabyPreferences.defaultPumpDurations
     }
 }

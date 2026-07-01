@@ -325,6 +325,16 @@ final class PersistenceController {
         let bReminderOn = attr("feedReminderEnabled", .booleanAttributeType, optional: false, defaultValue: false)
         let bInterval = attr("feedReminderInterval", .doubleAttributeType, optional: false, defaultValue: 3.0 * 60 * 60)
         let bAlarmID = attr("feedAlarmID", .UUIDAttributeType)
+        // Per-baby quick-select presets & entry defaults (Epic 16). Presets are stored
+        // as compact comma-separated strings for CloudKit safety; nil/empty means "use
+        // the seeded, unit-derived defaults". Volumes are canonical ml; a default bottle
+        // volume of 0 means "no default". Defaults ride the baby's existing CKShare.
+        let bBottleVolPresets = attr("bottleVolumePresetsRaw", .stringAttributeType)
+        let bPumpVolPresets = attr("pumpVolumePresetsRaw", .stringAttributeType)
+        let bPumpDurPresets = attr("pumpDurationPresetsRaw", .stringAttributeType)
+        let bDefaultBottleVol = attr("defaultBottleVolume", .doubleAttributeType, optional: false, defaultValue: 0)
+        let bDefaultBottleContent = attr("defaultBottleContentRaw", .stringAttributeType)
+        let bDefaultFeedKind = attr("defaultFeedKindRaw", .stringAttributeType)
 
         // Feed
         let fId = attr("id", .UUIDAttributeType)
@@ -410,7 +420,10 @@ final class PersistenceController {
 
         laborLog.properties = [llId, llCreatedAt, llContractions]
         contraction.properties = [cId, cStart, cEnd, cNewSession, cLoggedByID, cLoggedByName, cLaborLog]
-        baby.properties = [bId, bName, bBirth, bArchived, bCreated, bReminderOn, bInterval, bAlarmID, bFeeds, bDiapers, bPumps]
+        baby.properties = [bId, bName, bBirth, bArchived, bCreated, bReminderOn, bInterval, bAlarmID,
+                           bBottleVolPresets, bPumpVolPresets, bPumpDurPresets,
+                           bDefaultBottleVol, bDefaultBottleContent, bDefaultFeedKind,
+                           bFeeds, bDiapers, bPumps]
         feed.properties = [fId, fBabyID, fTimestamp, fKind, fVolume, fLeft, fRight, fNote, fBottleContent, fLoggedByID, fLoggedByName, fBaby]
         diaper.properties = [dId, dBabyID, dTimestamp, dKind, dColor, dConsistency, dNote, dLoggedByID, dLoggedByName, dBaby]
         pump.properties = [pId, pBabyID, pTimestamp, pLeft, pRight, pCombined, pDuration, pNote, pLoggedByID, pLoggedByName, pBaby]

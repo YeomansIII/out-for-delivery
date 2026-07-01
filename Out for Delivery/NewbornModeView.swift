@@ -24,6 +24,7 @@ private enum NewbornTab: Hashable {
 struct NewbornModeView: View {
     @State private var appState = AppState.shared
     @State private var selectedTab: NewbornTab = .home
+    @State private var showingPreferences = false
     @FetchRequest(
         sortDescriptors: [NSSortDescriptor(key: "createdAt", ascending: true)]
     ) private var allBabies: FetchedResults<Baby>
@@ -34,6 +35,16 @@ struct NewbornModeView: View {
     }
 
     var body: some View {
+        content
+            .sheet(isPresented: $showingPreferences) {
+                if let baby = activeBaby {
+                    BabyPreferencesView(baby: baby)
+                }
+            }
+    }
+
+    @ViewBuilder
+    private var content: some View {
         if let baby = activeBaby {
             // Native iOS 26 TabView renders the floating Liquid Glass bottom bar. Each
             // tab owns its NavigationStack so pushes (recent tiles → per-type logs) keep
@@ -86,6 +97,14 @@ struct NewbornModeView: View {
                         ForEach(babies) { baby in
                             Text(baby.name).tag(Optional(baby.id))
                         }
+                    }
+                    Divider()
+                }
+                if activeBaby != nil {
+                    Button {
+                        showingPreferences = true
+                    } label: {
+                        Label("Baby Presets", systemImage: "slider.horizontal.3")
                     }
                     Divider()
                 }
@@ -158,7 +177,7 @@ private struct BabyDashboardView: View {
         .sheet(item: $sheet) { which in
             switch which {
             case .feed:
-                EditFeedView(creating: .bottle) { draft in
+                EditFeedView(creating: baby.defaultFeedKind ?? .bottle, baby: baby) { draft in
                     FeedService.shared.addFeed(
                         for: baby.id,
                         timestamp: draft.timestamp,
@@ -184,7 +203,7 @@ private struct BabyDashboardView: View {
                     )
                 }
             case .pump:
-                EditPumpView { draft in
+                EditPumpView(baby: baby) { draft in
                     PumpService.shared.addPump(
                         for: baby.id,
                         timestamp: draft.timestamp,

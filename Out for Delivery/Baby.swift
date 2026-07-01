@@ -33,6 +33,27 @@ final class Baby: NSManagedObject, Identifiable {
     /// reminder is armed.
     @NSManaged var feedAlarmID: UUID?
 
+    // MARK: Per-baby presets & entry defaults (Epic 16)
+    //
+    // Quick-select presets are stored as compact comma-separated strings for
+    // CloudKit safety (nil/empty means "use the seeded, unit-derived defaults").
+    // Volumes are canonical milliliters; a `defaultBottleVolume` of 0 means "no
+    // default". Typed access is in BabyPreferences.swift. All of these travel with
+    // the baby's CKShare like the reminder settings above.
+
+    /// Bottle-volume quick-select chips (canonical ml), comma-separated. Story 16.1.
+    @NSManaged var bottleVolumePresetsRaw: String?
+    /// Pump-volume quick-select chips (canonical ml), comma-separated. Story 16.5.
+    @NSManaged var pumpVolumePresetsRaw: String?
+    /// Pump-duration quick-select chips (whole minutes), comma-separated. Story 16.4.
+    @NSManaged var pumpDurationPresetsRaw: String?
+    /// Default bottle volume pre-filled on a new bottle feed (canonical ml; 0 = none). Story 16.2.
+    @NSManaged var defaultBottleVolume: Double
+    /// Default bottle content (`BottleContent` raw) pre-selected on a new bottle feed. Story 16.3.
+    @NSManaged var defaultBottleContentRaw: String?
+    /// Default feed kind (`FeedKind` raw) a new feed opens to. Story 16.6.
+    @NSManaged var defaultFeedKindRaw: String?
+
     /// This baby's feeds. The Baby is its own CKShare root, so its feeds travel
     /// with it as children (cascade delete) when the baby is shared.
     @NSManaged var feeds: NSSet?

@@ -207,23 +207,61 @@ Periodic measurements tracked against pediatric visits.
 
 12.6. As a caregiver, I want to optionally tag a measurement as taken at a pediatric visit, so that I can distinguish official measurements from at-home ones.
 
-## Epic 13 — Multi-Caregiver Shared Sync — *Planned*
+## Epic 13 — Multi-Caregiver Shared Sync — *Implemented (on-device verification pending)*
 
-Sharing one household's data across multiple caregivers' separate iCloud accounts. This is an architectural shift from the labor app's private-only sync (see `Feature-Plan.md` Epic 5).
+Sharing data across multiple caregivers' separate iCloud accounts. This is an architectural shift from the labor app's private-only sync (see `Feature-Plan.md` Epic 5).
 
-> **Technical design:** see `Multi-Caregiver-Sharing-Design.md` for the full implementation design — the SwiftData → `NSPersistentCloudKitContainer` stack migration, the single shared `Household` anchor (all data, including labor history, shared as one share), `ShareLink` invite + accept flow, the Family / Caregivers access list, caregiver attribution, and the generic CSV import/export framework.
+> **Implementation note (2026-07-01):** Built and wired. The persistence stack was migrated from SwiftData to `NSPersistentCloudKitContainer` (`PersistenceController.swift`) with dual private / `.shared` stores, history tracking, and remote-change merge (local-only fallback preserved). Sharing is **per-record**, not a single household anchor: each `Baby` is its own `CKShare` root (feeds/diapers/pumps cascade as children) and a new `LaborLog` is the share root for contractions. Invite uses `ShareLink` + `CKShareItem` (`SharingManager`); accept runs through `AppDelegate` / `SceneDelegate` into `acceptShareInvitations(into:)`. `FamilyView` lists shareable records and `RecordShareView` shows the participant roster with Stop Sharing / Leave. Attribution (`loggedByID` / `loggedByName`) is stamped by every service via `CurrentUserIdentity` and shown by `LoggedByLabel`. **Remaining:** two-device / two-account validation on physical devices (the Simulator does not support CloudKit sharing), then Development → Production CloudKit schema promotion.
 
-13.1. As a parent, I want to invite my partner or another caregiver to share my baby's data, so that we both log and view events from our own devices.
+> **Technical design:** see `Multi-Caregiver-Sharing-Design.md` for the full design, plus `per-record-sharing-migration.md` (the pivot from the original single-`Household` anchor to per-record sharing — the household share delivered empty data to participants due to a CloudKit cross-zone relationship limit) and `Phase-A-Migration-Changeset.md` (the SwiftData → Core Data stack migration). Also covers the generic CSV import/export framework.
 
-13.2. As a caregiver, I want to accept an invitation to a shared baby and then see and contribute to the same dataset, so that our records stay unified.
+13.1. ✅ As a parent, I want to invite my partner or another caregiver to share my baby's data, so that we both log and view events from our own devices. *(`ShareLink` + `CKShareItem`, share entry points in `BabyManagerView` and `ContentView`.)*
 
-13.3. As a caregiver, I want changes I make to sync to all other caregivers reliably (and work offline, reconciling later), so that the shared record stays consistent without anyone babysitting the sync.
+13.2. ✅ As a caregiver, I want to accept an invitation to a shared baby and then see and contribute to the same dataset, so that our records stay unified. *(`SceneDelegate` accept flow → `acceptShareInvitations(into: sharedStore)`; `RootView` switches to newborn mode on adopting the first shared baby.)*
 
-13.4. As a parent, I want to see who has access to my baby's data and revoke access, so that I stay in control of who can see and edit it.
+13.3. ✅ As a caregiver, I want changes I make to sync to all other caregivers reliably (and work offline, reconciling later), so that the shared record stays consistent without anyone babysitting the sync. *(`NSPersistentCloudKitContainer` with history tracking + remote-change merge; offline changes queue and reconcile on reconnect.)*
 
-13.5. As a caregiver, I want every event attributed to the caregiver who logged it across all devices, so that we can tell who did what during hand-offs.
+13.4. ✅ As a parent, I want to see who has access to my baby's data and revoke access, so that I stay in control of who can see and edit it. *(`FamilyView` overview + `RecordShareView` roster with Stop Sharing / Leave.)*
 
-13.6. As a parent, I want the app to keep working with a single caregiver / private sync if I never invite anyone, so that sharing is optional and the app is useful solo.
+13.5. ✅ As a caregiver, I want every event attributed to the caregiver who logged it across all devices, so that we can tell who did what during hand-offs. *(`loggedByID` / `loggedByName` on all event types, stamped via `CurrentUserIdentity`, shown by `LoggedByLabel`.)*
+
+13.6. ✅ As a parent, I want the app to keep working with a single caregiver / private sync if I never invite anyone, so that sharing is optional and the app is useful solo. *(Private store + local-only fallback; participant mode is never triggered until a share is adopted.)*
+
+## Epic 16 — Per-Baby Preferences & Quick-Select Presets — *Implemented (diaper defaults deferred)*
+
+Every baby settles into typical volumes, durations, and content, and a caregiver logs the same handful of values over and over. This epic lets each baby profile carry **customizable defaults and quick-select presets** so the common case is one tap, without hunting through steppers. All values are caregiver-defined conveniences, never guidance from the app (consistent with the disclaimer ethos in `Feature-Plan.md` Epic 6).
+
+> **Scope note.** These are per-baby *convenience* settings, distinct from the existing **app-wide** volume unit preference (ml vs oz) stored in `AppState`. Presets speed up entry; they never change what a completed record means. Everything here is optional — with no presets configured, the editors behave exactly as they do today.
+
+> **Implementation note (2026-07-01):** Built. Six per-baby attributes added to the programmatic Core Data model on `Baby` (`bottleVolumePresetsRaw`, `pumpVolumePresetsRaw`, `pumpDurationPresetsRaw` as comma-separated strings; `defaultBottleVolume` ml; `defaultBottleContentRaw`; `defaultFeedKindRaw`) — all optional/defaulted for CloudKit and riding the baby's existing CKShare (16.10). New `BabyPreferences.swift` holds the typed API, the seeded unit-derived fallbacks (16.9), and encode/decode. `EditFeedView` and `EditPumpView` take a `baby:` param and read its presets / pre-fill its defaults; `EditPumpView` also gained duration quick-chips (16.4). New `BabyPreferencesView.swift` (16.8) edits every group, reachable from the newborn **More → Baby Presets** menu. Builds clean. **Deferred:** diaper defaults (16.7).
+
+### Bottle feeds
+
+16.1. ✅ As a caregiver, I want a customizable set of bottle-volume quick-select chips per baby (e.g. 60, 90, 120 ml), so that I can log the usual amount in one tap instead of stepping through a value. *(Baby's chips drive `EditFeedView`'s presets; edited in `BabyPreferencesView`.)*
+
+16.2. ✅ As a caregiver, I want to set a default bottle volume that pre-fills a new bottle feed, so that the most common amount is already selected when I open the editor. *(`Baby.defaultBottleVolumeML` pre-fills the create editor.)*
+
+16.3. ✅ As a caregiver, I want to set a default bottle content (formula or expressed breast milk) per baby, so that the feed editor opens pre-set to what this baby usually gets. *(`Baby.defaultBottleContent`.)*
+
+### Pump sessions
+
+16.4. ✅ As a caregiver, I want a customizable set of pump-duration quick-select presets per baby (e.g. 15, 20, 25 min), so that I can fill the duration in one tap when I don't time it live. *(Duration quick-chips in `EditPumpView`; edited in `BabyPreferencesView`.)*
+
+16.5. ✅ As a caregiver, I want a customizable set of pump-volume quick-select chips, so that I can log a typical per-side or combined amount without stepping. *(Drives the combined-total presets in `EditPumpView`.)*
+
+### Nursing & shared defaults
+
+16.6. ✅ As a caregiver, I want to set the default feed kind (bottle or breast) per baby, so that the quick-log and feed editor open to the type I use most for this baby. *(`Baby.defaultFeedKind` chooses the create editor's initial Bottle/Nursing tab from the dashboard and timeline.)*
+
+16.7. As a caregiver, I want defaults for a diaper change (e.g. the usual kind, or a preferred color/consistency for dirty diapers), so that the most common change is fewer taps. *(Optional; low priority within this epic. **Deferred** — not built in the initial Epic 16 pass.)*
+
+### Managing presets
+
+16.8. ✅ As a caregiver, I want to edit each baby's presets and defaults in one place (a per-baby preferences screen), so that I can tune them as the baby grows and my routine changes. *(`BabyPreferencesView`, reached from newborn More → Baby Presets.)*
+
+16.9. ✅ As a caregiver, I want each baby to start with sensible seeded presets derived from my app-wide unit (e.g. ml vs oz volume chips), so that the quick-selects are useful immediately without setup. *(Unit-derived seeds in `BabyPreferences`; a baby stays on seeds until explicitly customized.)*
+
+16.10. ✅ As a caregiver, I want a baby's presets and defaults to sync across all caregivers on the shared dataset (Epic 13), so that everyone logs against the same quick-selects. *(Presets stored on the `Baby` model so they ride the existing share.)*
 
 ---
 

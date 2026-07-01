@@ -77,7 +77,7 @@ struct FeedSectionView: View {
         .sheet(item: $sheet) { which in
             switch which {
             case .create(let kind):
-                EditFeedView(creating: kind) { draft in
+                EditFeedView(creating: kind, baby: baby) { draft in
                     FeedService.shared.addFeed(
                         for: baby.id,
                         timestamp: draft.timestamp,
@@ -90,7 +90,7 @@ struct FeedSectionView: View {
                     )
                 }
             case .edit(let feed):
-                EditFeedView(editing: feed) { draft in
+                EditFeedView(editing: feed, baby: baby) { draft in
                     FeedService.shared.update(
                         feed,
                         timestamp: draft.timestamp,

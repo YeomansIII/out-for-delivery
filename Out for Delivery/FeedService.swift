@@ -177,6 +177,13 @@ final class FeedService {
         request.fetchLimit = 1
         return (try? context.fetch(request))?.first
     }
+
+    /// All babies (including archived). Used by FeedReminderManager to reconcile
+    /// armed alarms against every baby that could own one.
+    func allBabies() -> [Baby] {
+        let request = Baby.fetchRequest()
+        return (try? context.fetch(request)) ?? []
+    }
 }
 
 /// Pure feed-on-demand reminder timing, shared by FeedReminderManager (to schedule

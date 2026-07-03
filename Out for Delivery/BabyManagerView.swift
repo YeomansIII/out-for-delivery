@@ -119,6 +119,8 @@ struct BabyManagerView: View {
     private func archive(_ baby: Baby) {
         baby.isArchived = true
         try? moc.save()
+        // Cancel this baby's feed reminder — an archived baby should never alarm.
+        Task { await FeedReminderManager.shared.reschedule(for: baby) }
         if appState.activeBabyID == baby.id {
             appState.activeBabyID = activeBabies.first(where: { $0.id != baby.id })?.id
         }

@@ -26,6 +26,10 @@ struct Out_for_DeliveryApp: App {
         // enables a reminder (see FeedReminderManager.reschedule).
         FeedReminderManager.shared.registerIntentHandlers()
 
+        // Watch for peers' feeds syncing in (re-arms the local alarm) and sweep any
+        // orphaned alarm left by a previous run so at most one fires per baby.
+        FeedReminderManager.shared.startAtLaunch()
+
         // Resolve the current iCloud identity once so contractions and feeds can be
         // stamped with "who logged it" (attribution is informational, never required).
         Task { await CurrentUserIdentity.shared.warmUp() }

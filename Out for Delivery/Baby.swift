@@ -28,10 +28,17 @@ final class Baby: NSManagedObject, Identifiable {
     @NSManaged var feedReminderEnabled: Bool
     /// Interval from the latest feed to the reminder. Defaults to 3 hours.
     @NSManaged var feedReminderInterval: TimeInterval
-    /// The currently-scheduled AlarmKit alarm id, so it can be cancelled and
-    /// rescheduled when a new feed is logged or settings change. `nil` when no
-    /// reminder is armed.
+    /// Deprecated: the AlarmKit alarm id used to live here, but an alarm id is only
+    /// valid on the device that scheduled it, so syncing it across devices caused a
+    /// peer to cancel the wrong alarm. The id now lives device-locally in
+    /// `FeedAlarmStore`. This attribute is retained (unused) to avoid a CloudKit
+    /// schema migration.
     @NSManaged var feedAlarmID: UUID?
+
+    /// When the reminder was last stopped/acknowledged, on any device. Synced, so a
+    /// caregiver tapping Stop suppresses the reminder on every device for the current
+    /// feed window; a newer feed pushes the next fire time past this and re-arms.
+    @NSManaged var feedReminderAcknowledgedAt: Date?
 
     // MARK: Per-baby presets & entry defaults (Epic 16)
     //

@@ -50,12 +50,32 @@ public struct ToggleContractionIntent: LiveActivityIntent {
 
 // MARK: - Feed-on-demand reminder (newborn mode)
 
-/// Metadata attached to a feed-reminder alarm. The visible content comes from the
-/// alarm's `AlarmPresentation`, so this stays empty — but AlarmKit requires a
-/// concrete `AlarmMetadata` type, and sharing it lets the widget specialize
-/// `AlarmAttributes<FeedReminderMetadata>`.
+/// Metadata attached to a feed-reminder alarm. AlarmKit requires a concrete
+/// `AlarmMetadata` type, and sharing it lets the widget specialize
+/// `AlarmAttributes<FeedReminderMetadata>`. It also carries the secondary data the
+/// Lock Screen / Dynamic Island shows alongside the countdown: how long since the
+/// last feed, and the "Remind after" interval.
 public struct FeedReminderMetadata: AlarmMetadata {
-    public init() {}
+    /// The most recent feed at schedule time; the widget renders a live "time since
+    /// last feed" from it. `nil` when no feed has been logged yet.
+    public let lastFeedDate: Date?
+    /// The reminder interval ("Remind after") in seconds.
+    public let interval: TimeInterval
+
+    public init(lastFeedDate: Date? = nil, interval: TimeInterval = 0) {
+        self.lastFeedDate = lastFeedDate
+        self.interval = interval
+    }
+
+    /// Compact interval label, e.g. "3 hr" or "2.5 hr". Empty when unset.
+    public var intervalDescription: String {
+        guard interval > 0 else { return "" }
+        let hours = interval / 3600
+        if hours == hours.rounded() {
+            return "\(Int(hours)) hr"
+        }
+        return String(format: "%.1f hr", hours)
+    }
 }
 
 public enum FeedReminderDispatcher {

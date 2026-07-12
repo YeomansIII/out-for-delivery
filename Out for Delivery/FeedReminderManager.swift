@@ -24,6 +24,7 @@ import AlarmKit
 import ActivityKit
 import CoreData
 import SwiftUI
+import os
 
 @MainActor
 final class FeedReminderManager {
@@ -40,10 +41,8 @@ final class FeedReminderManager {
     /// with another (which would leak an untracked, un-cancellable alarm).
     private var tail: Task<Void, Never>?
 
-    /// The fire date each baby's alarm is currently armed for, in memory only. Lets
-    /// us skip re-arming when a reschedule wouldn't change the fire time (e.g. an
-    /// unrelated record syncing in), so the countdown doesn't churn.
-    private var armedFireDates: [UUID: Date] = [:]
+    /// Device-local record of the armed alarm id + fire date per baby.
+    private var alarmStore: FeedAlarmStore { FeedAlarmStore.shared }
 
     /// Long-lived task draining `NSPersistentStoreRemoteChange` notifications.
     private var remoteChangeTask: Task<Void, Never>?
@@ -59,21 +58,40 @@ final class FeedReminderManager {
         FeedReminderDispatcher.stop = { babyIDString in
             guard let babyID = UUID(uuidString: babyIDString),
                   let baby = FeedService.shared.baby(with: babyID) else { return }
-            baby.feedAlarmID = nil
-            FeedReminderManager.shared.armedFireDates[babyID] = nil
+            // Forget this device's armed alarm and record the acknowledgment on the
+            // synced Baby, so every device suppresses the reminder for this window.
+            FeedAlarmStore.shared.clear(babyID: babyID)
+            baby.feedReminderAcknowledgedAt = Date()
             FeedService.shared.save()
+            Logger.reminder.info("Stop intent: acknowledged \(babyID, privacy: .public), saved for sync")
         }
     }
 
     /// Starts remote-change observation and does a first pass: re-arm every enabled
     /// baby and sweep any orphaned alarms left by a previous run. Call once at launch.
     func startAtLaunch() {
+        migrateLegacyAlarmIDsIfNeeded()
         startObservingRemoteChanges()
         Task { [self] in
             await rescheduleAllEnabled()
             // Covers the "no baby enabled but an orphan alarm exists" case, which
             // rescheduleAllEnabled would skip.
             await run { self.reconcileOrphans() }
+        }
+    }
+
+    /// One-time backfill: earlier versions tracked the armed alarm id on the synced
+    /// `Baby.feedAlarmID`. Seed the device-local store from it on first launch after
+    /// the upgrade so `reconcileOrphans` doesn't cancel the still-live alarm (and then
+    /// re-arm it) as if it were an orphan.
+    private func migrateLegacyAlarmIDsIfNeeded() {
+        guard alarmStore.isEmpty else { return }
+        for baby in FeedService.shared.allBabies() {
+            guard let legacy = baby.feedAlarmID else { continue }
+            let fire = FeedMath.reminderFireDate(
+                lastFeed: FeedService.shared.lastFeed(for: baby.id)?.timestamp,
+                interval: baby.feedReminderInterval)
+            alarmStore.setArmed(babyID: baby.id, alarmID: legacy, fireDate: fire)
         }
     }
 
@@ -109,14 +127,8 @@ final class FeedReminderManager {
     func cancel(for baby: Baby) async {
         let babyID = baby.id
         await run { [self] in
-            guard let baby = FeedService.shared.baby(with: babyID) else {
-                reconcileOrphans()
-                return
-            }
-            clearAlarm(for: baby)
-            armedFireDates[babyID] = nil
+            clearAlarm(for: babyID)
             reconcileOrphans()
-            FeedService.shared.save()
         }
     }
 
@@ -148,87 +160,90 @@ final class FeedReminderManager {
     private func performReschedule(babyID: UUID) async {
         guard let baby = FeedService.shared.baby(with: babyID) else {
             // Baby deleted — drop its bookkeeping and sweep any leftover alarm.
-            armedFireDates[babyID] = nil
+            clearAlarm(for: babyID)
             reconcileOrphans()
             return
         }
 
-        // Disabled, archived, or unauthorized all resolve to "no alarm".
-        guard baby.feedReminderEnabled, !baby.isArchived else {
-            clearAndSave(baby)
+        // Persist any pending Baby edit that triggered this reschedule (the reminder
+        // toggle / interval are written straight onto the managed object by the
+        // settings UI). The alarm id itself is device-local (FeedAlarmStore), not saved.
+        FeedService.shared.save()
+
+        let last = FeedService.shared.lastFeed(for: babyID)?.timestamp
+        let decision = FeedMath.reminderDecision(
+            enabled: baby.feedReminderEnabled,
+            archived: baby.isArchived,
+            lastFeed: last,
+            interval: baby.feedReminderInterval,
+            acknowledgedAt: baby.feedReminderAcknowledgedAt)
+
+        // Disabled / archived / overdue / already-acknowledged → ensure no alarm.
+        guard case let .arm(fireDate, remaining) = decision else {
+            let hadAlarm = alarmStore.alarmID(for: babyID) != nil
+            Logger.reminder.info("Reschedule \(babyID, privacy: .public): SUPPRESS (enabled=\(baby.feedReminderEnabled, privacy: .public) archived=\(baby.isArchived, privacy: .public) ack=\(baby.feedReminderAcknowledgedAt?.description ?? "nil", privacy: .public)) — clearing existing=\(hadAlarm, privacy: .public)")
+            clearAlarm(for: babyID)
+            reconcileOrphans()
             return
         }
+
         guard await requestAuthorizationIfNeeded() else {
             // Permission unavailable — leave the alarm unset. We deliberately don't
             // flip the user's toggle; the UI surfaces the denied state separately.
-            clearAndSave(baby)
+            clearAlarm(for: babyID)
+            reconcileOrphans()
             return
         }
 
-        let last = FeedService.shared.lastFeed(for: babyID)?.timestamp
-        let fireDate = FeedMath.reminderFireDate(lastFeed: last, interval: baby.feedReminderInterval)
-
-        // Only ever arm a reminder that lies in the future. An overdue fire time
-        // means the window already elapsed — the alarm fired (and was perhaps just
-        // dismissed with Stop), or the app was closed through it. Re-arming here
-        // would clamp the remaining time to ~1s and ring again immediately, turning
-        // a dismissed alarm into an un-silenceable loop. Stay quiet until the next
-        // feed resets the clock; Snooze handles "remind me again".
-        guard fireDate > Date() else {
-            clearAndSave(baby)
-            return
-        }
-
-        // Skip if an alarm is already armed for essentially this fire time. Avoids
-        // churning the countdown when an unrelated record syncs in.
-        if baby.feedAlarmID != nil,
-           let armed = armedFireDates[babyID],
+        // Skip only if an alarm is ALREADY LIVE in the daemon for essentially this
+        // fire time. We verify against `manager.alarms` (not just our store) because
+        // the store can claim an alarm that no longer exists — e.g. the launch
+        // backfill seeds a legacy id whose alarm is gone after a reinstall, or an
+        // alarm fired and was removed. Trusting the store alone would suppress real
+        // scheduling and leave no alarm armed while the in-app countdown still shows.
+        let liveIDs = (try? manager.alarms)?.map(\.id) ?? []
+        if let existing = alarmStore.alarmID(for: babyID),
+           liveIDs.contains(existing),
+           let armed = alarmStore.fireDate(for: babyID),
            abs(armed.timeIntervalSince(fireDate)) < 1 {
+            Logger.reminder.info("Reschedule \(babyID, privacy: .public): KEEP live alarm firing at \(fireDate, privacy: .public)")
             reconcileOrphans()
             return
         }
 
         // Replace: cancel the old alarm, then schedule the new one.
-        clearAlarm(for: baby)
+        clearAlarm(for: babyID)
 
-        let remaining = FeedMath.remainingUntilFire(lastFeed: last, interval: baby.feedReminderInterval)
         let id = UUID()
         do {
-            _ = try await manager.schedule(id: id, configuration: configuration(for: baby, preAlert: remaining))
-            baby.feedAlarmID = id
-            armedFireDates[babyID] = fireDate
+            _ = try await manager.schedule(id: id, configuration: configuration(for: baby, preAlert: remaining, lastFeed: last))
+            alarmStore.setArmed(babyID: babyID, alarmID: id, fireDate: fireDate)
+            Logger.reminder.info("Reschedule \(babyID, privacy: .public): ARMED firing at \(fireDate, privacy: .public) (in \(Int(remaining), privacy: .public)s)")
         } catch {
-            baby.feedAlarmID = nil
-            armedFireDates[babyID] = nil
+            alarmStore.clear(babyID: babyID)
+            Logger.reminder.error("Reschedule \(babyID, privacy: .public): schedule FAILED: \(error.localizedDescription, privacy: .public)")
         }
         reconcileOrphans()
-        FeedService.shared.save()
     }
 
-    private func clearAndSave(_ baby: Baby) {
-        clearAlarm(for: baby)
-        armedFireDates[baby.id] = nil
-        reconcileOrphans()
-        FeedService.shared.save()
-    }
-
-    /// Cancels and forgets the baby's tracked alarm id (in-memory + on the model).
-    private func clearAlarm(for baby: Baby) {
-        if let existing = baby.feedAlarmID {
+    /// Cancels and forgets this device's tracked alarm for the baby.
+    private func clearAlarm(for babyID: UUID) {
+        if let existing = alarmStore.alarmID(for: babyID) {
             try? manager.cancel(id: existing)
-            baby.feedAlarmID = nil
         }
+        alarmStore.clear(babyID: babyID)
     }
 
-    /// Cancels any alarm the daemon still holds that no baby tracks. This app only
-    /// ever schedules feed reminders, so an alarm not matching some baby's
-    /// `feedAlarmID` is an orphan (e.g. leaked by a pre-fix overlapping reschedule)
-    /// and is cancelled, guaranteeing at most one alarm per baby. Runs on the serial
-    /// chain, so the just-scheduled id is already stored and counts as valid.
+    /// Cancels any alarm the daemon still holds that this device no longer tracks.
+    /// This app only ever schedules feed reminders, so an alarm not in the local
+    /// store is an orphan (e.g. leaked by an overlapping reschedule) and is cancelled,
+    /// guaranteeing at most one alarm per baby. `AlarmManager.alarms` lists only this
+    /// client's alarms, so a peer's alarm ids never appear here. Runs on the serial
+    /// chain, so a just-scheduled id is already stored and counts as valid.
     private func reconcileOrphans() {
-        guard let alarms = try? manager.alarms else { return }
-        let valid = Set(FeedService.shared.allBabies().compactMap { $0.feedAlarmID })
-        for alarm in alarms where !valid.contains(alarm.id) {
+        guard let daemonAlarms = try? manager.alarms else { return }
+        let valid = alarmStore.allAlarmIDs
+        for alarm in daemonAlarms where !valid.contains(alarm.id) {
             try? manager.cancel(id: alarm.id)
         }
     }
@@ -243,6 +258,7 @@ final class FeedReminderManager {
             let notifications = NotificationCenter.default.notifications(
                 named: .NSPersistentStoreRemoteChange)
             for await _ in notifications {
+                Logger.reminder.info("Remote store change observed (foreground) — scheduling reschedule")
                 scheduleRemoteReschedule()
             }
         }
@@ -259,9 +275,42 @@ final class FeedReminderManager {
         }
     }
 
+    /// Handles a silent CloudKit push that woke the app in the background. Waits
+    /// (bounded) for the container to import the pushed changes — signalled by a
+    /// `.NSPersistentStoreRemoteChange` — so we reschedule against merged data, then
+    /// re-arms directly (NOT via the debounced foreground path, which would spend the
+    /// short background budget sleeping). Returns whether a change landed in time.
+    /// Idempotent with the foreground observer via the serial chain + churn guard.
+    func handleBackgroundPush(importTimeout: Duration = .seconds(20)) async -> Bool {
+        Logger.reminder.info("Background push: waiting for import to merge")
+        // Subscribe before awaiting so we can't miss an import that races us.
+        let stream = NotificationCenter.default.notifications(named: .NSPersistentStoreRemoteChange)
+
+        let landed = await withTaskGroup(of: Bool.self) { group -> Bool in
+            group.addTask {
+                var iterator = stream.makeAsyncIterator()
+                _ = await iterator.next()
+                return true
+            }
+            group.addTask {
+                try? await Task.sleep(for: importTimeout)
+                return false
+            }
+            let first = await group.next() ?? false
+            group.cancelAll()
+            return first
+        }
+
+        // Reschedule regardless: on timeout the store may already be current, and a
+        // reschedule against unchanged data is a cheap no-op via the churn guard.
+        await rescheduleAllEnabled()
+        await run { [self] in reconcileOrphans() }
+        return landed
+    }
+
     // MARK: - Configuration
 
-    private func configuration(for baby: Baby, preAlert: TimeInterval) -> AlarmManager.AlarmConfiguration<FeedReminderMetadata> {
+    private func configuration(for baby: Baby, preAlert: TimeInterval, lastFeed: Date?) -> AlarmManager.AlarmConfiguration<FeedReminderMetadata> {
         let name = baby.name.isEmpty ? "your baby" : baby.name
 
         // The system always provides the Stop button; we add a Snooze (repeat) that
@@ -283,7 +332,7 @@ final class FeedReminderManager {
 
         let attributes = AlarmAttributes(
             presentation: presentation,
-            metadata: FeedReminderMetadata(),
+            metadata: FeedReminderMetadata(lastFeedDate: lastFeed, interval: baby.feedReminderInterval),
             tintColor: Color.accentColor
         )
 

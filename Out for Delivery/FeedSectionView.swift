@@ -263,10 +263,16 @@ struct FeedSectionView: View {
         }
     }
 
-    /// The fire time of the currently-armed reminder: last feed (or now) + interval.
+    /// The fire time of the currently-armed reminder, derived from synced state so it
+    /// stays reactive and hides once a Stop syncs in or the window lapses.
     private var nextReminderFire: Date? {
-        guard baby.feedReminderEnabled, baby.feedAlarmID != nil else { return nil }
-        return FeedMath.reminderFireDate(lastFeed: lastFeed?.timestamp, interval: baby.feedReminderInterval)
+        guard case let .arm(fireDate, _) = FeedMath.reminderDecision(
+            enabled: baby.feedReminderEnabled,
+            archived: baby.isArchived,
+            lastFeed: lastFeed?.timestamp,
+            interval: baby.feedReminderInterval,
+            acknowledgedAt: baby.feedReminderAcknowledgedAt) else { return nil }
+        return fireDate
     }
 
     private func intervalLabel(_ seconds: TimeInterval) -> String {

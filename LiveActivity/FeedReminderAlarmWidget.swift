@@ -68,6 +68,7 @@ struct FeedReminderAlarmWidget: Widget {
                 }
                 Text(timerInterval: Date()...countdown.fireDate, countsDown: true)
                     .font(.system(.headline, design: .rounded).monospacedDigit())
+                secondaryLine(metadata: attributes.metadata)
             }
         case .paused:
             Text(attributes.presentation.paused?.title ?? "Paused")
@@ -77,6 +78,37 @@ struct FeedReminderAlarmWidget: Widget {
                 .font(.headline)
         @unknown default:
             EmptyView()
+        }
+    }
+
+    /// Secondary readout under the countdown: how long since the last feed (live) and
+    /// the "Remind after" interval, sourced from the alarm's metadata.
+    @ViewBuilder
+    private func secondaryLine(metadata: FeedReminderMetadata?) -> some View {
+        let interval = metadata?.intervalDescription ?? ""
+        if let last = metadata?.lastFeedDate {
+            HStack(spacing: 8) {
+                HStack(spacing: 3) {
+                    Image(systemName: "clock")
+                    Text(last, style: .timer)
+                        .monospacedDigit()
+                }
+                if !interval.isEmpty {
+                    HStack(spacing: 3) {
+                        Image(systemName: "bell")
+                        Text("Every \(interval)")
+                    }
+                }
+            }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+        } else if !interval.isEmpty {
+            HStack(spacing: 3) {
+                Image(systemName: "bell")
+                Text("Every \(interval)")
+            }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
         }
     }
 

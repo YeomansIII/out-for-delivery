@@ -114,7 +114,8 @@ final class FeedService {
     }
 
     /// Persist external mutations made to a managed object in the shared context —
-    /// e.g. FeedReminderManager writing `Baby.feedAlarmID`, or a settings change.
+    /// e.g. a reminder settings change, or the Stop intent writing
+    /// `Baby.feedReminderAcknowledgedAt`.
     func save() {
         try? context.save()
     }
@@ -205,5 +206,46 @@ enum FeedMath {
         minimum: TimeInterval = 1
     ) -> TimeInterval {
         max(minimum, reminderFireDate(lastFeed: lastFeed, interval: interval, now: now).timeIntervalSince(now))
+    }
+
+    /// The outcome of deciding whether to arm a baby's reminder. Pure so both the
+    /// scheduler (FeedReminderManager) and the UI (reminder card / "next reminder")
+    /// agree without touching Core Data or AlarmKit.
+    enum ReminderDecision: Equatable {
+        /// Arm a countdown firing at `fireDate`, `remaining` seconds from now.
+        case arm(fireDate: Date, remaining: TimeInterval)
+        /// Do not arm; clear any existing alarm.
+        case suppress
+    }
+
+    /// Decide whether/what to arm for a baby.
+    /// - Parameters:
+    ///   - enabled/archived: the reminder toggle and archive state.
+    ///   - lastFeed: most recent feed timestamp (nil = none yet, counts from now).
+    ///   - interval: reminder interval in seconds.
+    ///   - acknowledgedAt: when Stop was last tapped on any device; suppresses arming
+    ///     for a window that's already been dismissed.
+    static func reminderDecision(
+        enabled: Bool,
+        archived: Bool,
+        lastFeed: Date?,
+        interval: TimeInterval,
+        acknowledgedAt: Date?,
+        now: Date = Date(),
+        minimum: TimeInterval = 1
+    ) -> ReminderDecision {
+        guard enabled, !archived else { return .suppress }
+        let fireDate = reminderFireDate(lastFeed: lastFeed, interval: interval, now: now)
+
+        // Overdue: the window already elapsed (the alarm fired, was perhaps dismissed,
+        // or the app was closed through it). Re-arming would clamp to ~1s and ring
+        // again immediately — a loop. Stay quiet until a new feed resets the clock.
+        guard fireDate > now else { return .suppress }
+
+        // Acknowledged: Stop was tapped for this window (ack at/after its fire time). A
+        // newer feed pushes fireDate past the ack, so ack < fireDate and we re-arm.
+        if let acknowledgedAt, acknowledgedAt >= fireDate { return .suppress }
+
+        return .arm(fireDate: fireDate, remaining: max(minimum, fireDate.timeIntervalSince(now)))
     }
 }

@@ -159,11 +159,26 @@ private struct BabyDashboardView: View {
 
     private var unit: VolumeUnit { AppState.shared.volumeUnit }
 
+    /// Whether a reminder is currently armed, derived from synced state so it stays
+    /// reactive off `@ObservedObject baby` + the feeds `@FetchRequest`. Also hides the
+    /// card once a peer's Stop syncs in (acknowledged) or the window lapses.
+    private var reminderIsArmed: Bool {
+        if case .arm = FeedMath.reminderDecision(
+            enabled: baby.feedReminderEnabled,
+            archived: baby.isArchived,
+            lastFeed: feeds.first?.timestamp,
+            interval: baby.feedReminderInterval,
+            acknowledgedAt: baby.feedReminderAcknowledgedAt) {
+            return true
+        }
+        return false
+    }
+
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
                 header
-                if baby.feedReminderEnabled, baby.feedAlarmID != nil {
+                if reminderIsArmed {
                     reminderCard
                 }
                 recentSection

@@ -11,4 +11,7 @@ import os
 
 extension Logger {
     static let sharing = Logger(subsystem: "us.yeomans.Out-for-Delivery", category: "sharing")
+    /// Traces the feed reminder: push registration, background wakes, remote-change
+    /// merges, and each arm/suppress decision. Filter Console on category "reminder".
+    static let reminder = Logger(subsystem: "us.yeomans.Out-for-Delivery", category: "reminder")
 }

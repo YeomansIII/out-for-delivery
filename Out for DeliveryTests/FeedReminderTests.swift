@@ -49,3 +49,77 @@ struct FeedReminderTests {
         #expect(fire == last.addingTimeInterval(threeHours))
     }
 }
+
+/// Covers the pure arm/suppress decision shared by the scheduler and the reminder UI.
+struct FeedReminderDecisionTests {
+
+    private let threeHours: TimeInterval = 3 * 60 * 60
+    private let now = Date(timeIntervalSince1970: 1_000_000)
+
+    @Test func disabledSuppresses() {
+        #expect(FeedMath.reminderDecision(
+            enabled: false, archived: false, lastFeed: now,
+            interval: threeHours, acknowledgedAt: nil, now: now) == .suppress)
+    }
+
+    @Test func archivedSuppresses() {
+        #expect(FeedMath.reminderDecision(
+            enabled: true, archived: true, lastFeed: now,
+            interval: threeHours, acknowledgedAt: nil, now: now) == .suppress)
+    }
+
+    @Test func freshFeedArmsFullInterval() {
+        let d = FeedMath.reminderDecision(
+            enabled: true, archived: false, lastFeed: now,
+            interval: threeHours, acknowledgedAt: nil, now: now)
+        #expect(d == .arm(fireDate: now.addingTimeInterval(threeHours), remaining: threeHours))
+    }
+
+    @Test func noFeedYetArmsFromNow() {
+        let d = FeedMath.reminderDecision(
+            enabled: true, archived: false, lastFeed: nil,
+            interval: threeHours, acknowledgedAt: nil, now: now)
+        #expect(d == .arm(fireDate: now.addingTimeInterval(threeHours), remaining: threeHours))
+    }
+
+    @Test func overdueWindowSuppresses() {
+        let longAgo = now.addingTimeInterval(-5 * 60 * 60) // fire time already passed
+        #expect(FeedMath.reminderDecision(
+            enabled: true, archived: false, lastFeed: longAgo,
+            interval: threeHours, acknowledgedAt: nil, now: now) == .suppress)
+    }
+
+    @Test func acknowledgedCurrentWindowSuppresses() {
+        // Feed 1h ago → fires in 2h. Ack at/after that fire time suppresses it.
+        let last = now.addingTimeInterval(-60 * 60)
+        let fire = last.addingTimeInterval(threeHours)
+        #expect(FeedMath.reminderDecision(
+            enabled: true, archived: false, lastFeed: last,
+            interval: threeHours, acknowledgedAt: fire, now: now) == .suppress)
+        #expect(FeedMath.reminderDecision(
+            enabled: true, archived: false, lastFeed: last,
+            interval: threeHours, acknowledgedAt: fire.addingTimeInterval(60), now: now) == .suppress)
+    }
+
+    @Test func newerFeedAfterAckReArms() {
+        // A stale acknowledgment then a feed logged now → new fire time is past the
+        // ack, so it arms again.
+        let staleAck = now.addingTimeInterval(-10 * 60)
+        let d = FeedMath.reminderDecision(
+            enabled: true, archived: false, lastFeed: now,
+            interval: threeHours, acknowledgedAt: staleAck, now: now)
+        #expect(d == .arm(fireDate: now.addingTimeInterval(threeHours), remaining: threeHours))
+    }
+
+    @Test func ackBeforeFireDoesNotSuppress() {
+        // Feed now → fires now+3h; an ack an hour from now is still before the fire.
+        let ack = now.addingTimeInterval(60 * 60)
+        if case .arm = FeedMath.reminderDecision(
+            enabled: true, archived: false, lastFeed: now,
+            interval: threeHours, acknowledgedAt: ack, now: now) {
+            // expected
+        } else {
+            Issue.record("expected .arm")
+        }
+    }
+}

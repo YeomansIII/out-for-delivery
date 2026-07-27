@@ -39,7 +39,8 @@ enum DebugSampleData {
         let baby = existingSampleBaby(in: context) ?? makeSampleBaby(in: context)
         guard FeedService.shared.feeds(for: baby.id).isEmpty else { return }
 
-        for point in generateFeeds() {
+        let points = generateFeeds()
+        for point in points {
             let feed = Feed(context: context)
             feed.id = UUID()
             feed.babyID = baby.id
@@ -51,6 +52,15 @@ enum DebugSampleData {
                 feed.leftMinutes = minutes / 2
                 feed.rightMinutes = minutes - minutes / 2
             }
+        }
+
+        for span in generateSleeps(between: points) {
+            let sleep = Sleep(context: context)
+            sleep.id = UUID()
+            sleep.babyID = baby.id
+            sleep.baby = baby
+            sleep.startDate = span.start
+            sleep.endDate = span.end
         }
         try? context.save()
 
@@ -79,6 +89,7 @@ enum DebugSampleData {
     private static func reset(in context: NSManagedObjectContext) {
         guard let baby = existingSampleBaby(in: context) else { return }
         for feed in FeedService.shared.feeds(for: baby.id) { context.delete(feed) }
+        for sleep in SleepService.shared.sleeps(for: baby.id) { context.delete(sleep) }
         context.delete(baby)
         try? context.save()
     }
@@ -128,6 +139,38 @@ enum DebugSampleData {
             cursor = cursor.addingTimeInterval(gapHours * 3_600)
         }
         return points
+    }
+
+    /// Sleeps derived from the feeds, so the two layers tell one consistent story.
+    ///
+    /// A newborn settles some time after a feed and wakes near the next one, so each
+    /// sleep is fitted into the gap between consecutive feeds rather than generated
+    /// independently. That reproduces the thing worth looking at on the raster: long
+    /// unbroken overnight bands, short daytime naps, and almost no sleep through the
+    /// evening cluster.
+    private static func generateSleeps(between feeds: [FeedPoint]) -> [(start: Date, end: Date)] {
+        var random = SeededGenerator(seed: 98_765_432)
+        let calendar = Calendar.current
+        var spans: [(start: Date, end: Date)] = []
+
+        for (feed, next) in zip(feeds, feeds.dropFirst()) {
+            let gap = next.date.timeIntervalSince(feed.date)
+            let hour = calendar.component(.hour, from: feed.date)
+
+            // Evening cluster: mostly awake and feeding, so skip about half of these.
+            if (18..<22).contains(hour), Bool.random(using: &random) { continue }
+
+            let settleMinutes = Double.random(in: 15...40, using: &random)
+            let wakeBufferMinutes = Double.random(in: 5...25, using: &random)
+            let start = feed.date.addingTimeInterval(settleMinutes * 60)
+            let end = next.date.addingTimeInterval(-wakeBufferMinutes * 60)
+
+            // Only worth recording if the baby actually got a stretch out of it.
+            if end.timeIntervalSince(start) >= 20 * 60, gap > 40 * 60 {
+                spans.append((start, end))
+            }
+        }
+        return spans
     }
 
     /// Small deterministic PRNG (SplitMix64) so the sample history is reproducible.

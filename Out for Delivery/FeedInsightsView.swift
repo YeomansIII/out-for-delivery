@@ -21,6 +21,7 @@ import CoreData
 struct FeedInsightsView: View {
     @ObservedObject var baby: Baby
     @FetchRequest private var feeds: FetchedResults<Feed>
+    @FetchRequest private var sleeps: FetchedResults<Sleep>
 
     /// Recomputed when the fetch changes. Cheap (~110 gaps), but the charts redraw
     /// often, so the model is built once per body pass rather than per mark.
@@ -34,6 +35,10 @@ struct FeedInsightsView: View {
         _baby = ObservedObject(wrappedValue: baby)
         _feeds = FetchRequest(
             sortDescriptors: [NSSortDescriptor(key: "timestamp", ascending: true)],
+            predicate: NSPredicate(format: "babyID == %@", baby.id as CVarArg)
+        )
+        _sleeps = FetchRequest(
+            sortDescriptors: [NSSortDescriptor(key: "startDate", ascending: true)],
             predicate: NSPredicate(format: "babyID == %@", baby.id as CVarArg)
         )
     }
@@ -116,91 +121,108 @@ struct FeedInsightsView: View {
 
     // MARK: - Raster
 
-    /// One drawable series of the raster. Layers are data-driven so adding sleep or
-    /// diapers later is another entry here rather than a rewrite of the chart.
-    private struct RasterSeries: Identifiable {
-        let id: String
-        let label: String
-        let tint: Color
-        let points: [RasterPoint]
-    }
+    /// The raster's layers, built from the live fetches.
+    ///
+    /// Note this covers *all* logged history, not the model's 14-day window. The two
+    /// are deliberately independent: scrolling back to last month in the explorer is a
+    /// question about the past, and it must not change what the projection predicts.
+    private var rasterLayers: [RasterLayer] {
+        let anchor = rasterAnchorDay
+        let now = Date()
 
-    private struct RasterPoint: Identifiable {
-        let id: String
-        let day: Date
-        /// Clock position within the day, in hours (14.5 = 2:30 PM).
-        let hour: Double
-        let series: String
-    }
-
-    /// Feeds laid out as day × time-of-day, over the same window the model uses.
-    /// Currently the only layer.
-    private var rasterSeries: [RasterSeries] {
-        let calendar = Calendar.current
-        let cutoff = Date().addingTimeInterval(-FeedInsights.windowDays * 86_400)
-        let points = feeds.filter { $0.timestamp >= cutoff }.map { feed -> RasterPoint in
-            let day = calendar.startOfDay(for: feed.timestamp)
-            let hour = feed.timestamp.timeIntervalSince(day) / 3600
-            return RasterPoint(id: feed.id.uuidString, day: day, hour: hour, series: "Feeds")
+        let feedEvents = feeds.map { feed in
+            RasterEvent(
+                id: feed.id.uuidString,
+                kind: .feed,
+                start: feed.timestamp,
+                // Timed nursing has a real duration worth drawing; a bottle logged
+                // without one is a moment. Only visible once you zoom in.
+                span: feed.nursingMinutes.map { .range(end: feed.timestamp.addingTimeInterval(Double($0) * 60)) } ?? .point,
+                detail: feed.timelineSummary
+            )
         }
-        return [RasterSeries(id: "feeds", label: "Feeds", tint: NewbornEvent.feed.tint, points: points)]
+        let sleepEvents = sleeps.map { sleep in
+            RasterEvent(
+                id: sleep.id.uuidString,
+                kind: .sleep,
+                start: sleep.startDate,
+                span: sleep.endDate.map { .range(end: $0) } ?? .ongoing,
+                detail: sleep.timelineSummary
+            )
+        }
+
+        // Sleep first so its broad bands sit behind the feed marks.
+        var layers: [RasterLayer] = []
+        if !sleepEvents.isEmpty {
+            layers.append(RasterLayer(kind: .sleep, events: sleepEvents, anchorDay: anchor, now: now))
+        }
+        layers.append(RasterLayer(kind: .feed, events: feedEvents, anchorDay: anchor, now: now))
+        return layers
     }
 
-    /// Distinct days drawn, used to size the chart so every row has room.
-    private var rasterDayCount: Int {
-        let calendar = Calendar.current
-        return Set(rasterSeries.flatMap { $0.points }.map { calendar.startOfDay(for: $0.day) }).count
+    /// Row 0 is today, so the newest row is always the top one and the "now" line lands
+    /// on it even before today's first feed is logged.
+    private var rasterAnchorDay: Date { Calendar.current.startOfDay(for: Date()) }
+
+    /// How far back history goes, in row offsets. Bounds how far the explorer can pan.
+    private var rasterDayRange: ClosedRange<Double> {
+        let oldest = min(feeds.first?.timestamp ?? Date(), sleeps.first?.startDate ?? Date())
+        let offset = RasterLayout.dayOffset(of: oldest, from: rasterAnchorDay)
+        return min(offset, -1)...0
     }
+
+    /// Days shown in the inline preview. The explorer is where longer history lives.
+    private static let previewDays: Double = 9
 
     @ViewBuilder
     private var rasterSection: some View {
-        let series = rasterSeries
-        section("When feeds happen", subtitle: "Each mark is one feed over the last two weeks. Tight groups are cluster feeding.") {
-            // The toggle appears once there is more than one layer to choose between.
-            if series.count > 1 {
-                HStack(spacing: 12) {
-                    ForEach(series) { layer in
-                        Label(layer.label, systemImage: "circle.fill")
-                            .font(.caption)
-                            .foregroundStyle(layer.tint)
-                    }
-                }
-            }
+        let layers = rasterLayers
+        let dayRange = rasterDayRange
 
-            Chart {
-                ForEach(series) { layer in
-                    ForEach(layer.points) { point in
-                        RectangleMark(
-                            x: .value("Time of day", point.hour),
-                            y: .value("Day", point.day, unit: .day),
-                            width: .fixed(5),
-                            height: .fixed(10)
-                        )
-                        .cornerRadius(2.5)
-                        .foregroundStyle(layer.tint)
+        section("When feeds happen", subtitle: rasterSubtitle) {
+            // A static preview on purpose: any pan gesture here would compete with the
+            // page's own scrolling. Tapping through to the explorer is what makes the
+            // chart interactive, on a screen where gestures have nothing to fight.
+            NavigationLink {
+                RasterExplorerView(
+                    layers: layers,
+                    anchorDay: rasterAnchorDay,
+                    now: Date(),
+                    dayRange: dayRange
+                )
+            } label: {
+                VStack(alignment: .leading, spacing: 8) {
+                    RasterChart(
+                        layers: layers,
+                        anchorDay: rasterAnchorDay,
+                        now: Date(),
+                        xDomain: 0...24,
+                        yDomain: max(dayRange.lowerBound, -Self.previewDays)...0
+                    )
+                    .frame(height: 190)
+
+                    HStack(spacing: 10) {
+                        ForEach(layers) { layer in
+                            Label(layer.label, systemImage: "square.fill")
+                                .font(.caption2)
+                                .foregroundStyle(layer.kind.tint)
+                        }
+                        Spacer()
+                        Label("Explore", systemImage: "arrow.up.left.and.arrow.down.right")
+                            .font(.caption.weight(.medium))
+                            .labelStyle(.titleAndIcon)
                     }
                 }
             }
-            .chartXScale(domain: 0...24)
-            .chartXAxis { clockAxis }
-            // Most recent day on top, matching the timeline's newest-first ordering.
-            .chartYScale(domain: .automatic(includesZero: false, reversed: true))
-            .chartYAxis {
-                AxisMarks(values: .stride(by: .day)) { _ in
-                    AxisGridLine()
-                    AxisValueLabel(format: .dateTime.month(.abbreviated).day())
-                }
-            }
-            // Deliberately NOT vertically scrollable. A scrollable chart nested in a
-            // scrolling page swallows the swipe, so the page can't be scrolled with a
-            // finger over the chart. Sizing to fit lets the page do all the scrolling.
-            .frame(height: rasterHeight)
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens the full-screen raster, where you can zoom, pan and tap marks.")
         }
     }
 
-    /// Tall enough to give every day row room, so no row is clipped.
-    private var rasterHeight: CGFloat {
-        max(180, CGFloat(rasterDayCount) * 19 + 40)
+    private var rasterSubtitle: String {
+        sleeps.isEmpty
+            ? "Each mark is one feed. Tight groups are cluster feeding. Tap to explore."
+            : "Feeds over sleep, night shaded. Tap to zoom in and pan back through history."
     }
 
     // MARK: - Interval by hour
@@ -330,13 +352,10 @@ struct FeedInsightsView: View {
         }
     }
 
+    /// Shared with the raster so every chart — and the takeaway sentences — agree with
+    /// each other and with the device's 12/24-hour setting.
     private func hourLabel(_ hour: Int) -> String {
-        switch hour % 24 {
-        case 0: return "12 AM"
-        case 12: return "noon"
-        case let h where h < 12: return "\(h) AM"
-        default: return "\(hour % 24 - 12) PM"
-        }
+        RasterChart.clockLabel(hour: Double(hour))
     }
 
     @ViewBuilder

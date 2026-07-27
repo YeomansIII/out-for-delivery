@@ -287,6 +287,10 @@ final class PersistenceController {
         pump.name = "Pump"
         pump.managedObjectClassName = "Pump"
 
+        let sleep = NSEntityDescription()
+        sleep.name = "Sleep"
+        sleep.managedObjectClassName = "Sleep"
+
         // CloudKit requires every attribute to be optional OR carry a default.
         // Non-optional Swift properties are backed by attributes with defaults so
         // a value is always present at read time.
@@ -376,6 +380,16 @@ final class PersistenceController {
         let pLoggedByID = attr("loggedByID", .stringAttributeType)
         let pLoggedByName = attr("loggedByName", .stringAttributeType)
 
+        // Sleep (a ranged event: endDate nil while the baby is still asleep). New
+        // entity — promote the CloudKit schema Dev→Prod before release.
+        let sId = attr("id", .UUIDAttributeType)
+        let sBabyID = attr("babyID", .UUIDAttributeType)
+        let sStart = attr("startDate", .dateAttributeType, optional: false, defaultValue: epoch)
+        let sEnd = attr("endDate", .dateAttributeType)
+        let sNote = attr("note", .stringAttributeType)
+        let sLoggedByID = attr("loggedByID", .stringAttributeType)
+        let sLoggedByName = attr("loggedByName", .stringAttributeType)
+
         // Relationships (every relationship optional, with an inverse — CloudKit rules).
         func toMany(_ name: String, _ dest: NSEntityDescription) -> NSRelationshipDescription {
             let r = NSRelationshipDescription()
@@ -422,17 +436,24 @@ final class PersistenceController {
         bPumps.inverseRelationship = pBaby
         pBaby.inverseRelationship = bPumps
 
+        // Baby 1—* Sleep (cascade from the share root, like feeds).
+        let bSleeps = toMany("sleeps", sleep)
+        let sBaby = toOne("baby", baby)
+        bSleeps.inverseRelationship = sBaby
+        sBaby.inverseRelationship = bSleeps
+
         laborLog.properties = [llId, llCreatedAt, llContractions]
         contraction.properties = [cId, cStart, cEnd, cNewSession, cLoggedByID, cLoggedByName, cLaborLog]
         baby.properties = [bId, bName, bBirth, bArchived, bCreated, bReminderOn, bInterval, bAlarmID, bReminderAck,
                            bBottleVolPresets, bPumpVolPresets, bPumpDurPresets,
                            bDefaultBottleVol, bDefaultBottleContent, bDefaultFeedKind,
-                           bFeeds, bDiapers, bPumps]
+                           bFeeds, bDiapers, bPumps, bSleeps]
         feed.properties = [fId, fBabyID, fTimestamp, fKind, fVolume, fLeft, fRight, fNote, fBottleContent, fLoggedByID, fLoggedByName, fBaby]
         diaper.properties = [dId, dBabyID, dTimestamp, dKind, dColor, dConsistency, dNote, dLoggedByID, dLoggedByName, dBaby]
         pump.properties = [pId, pBabyID, pTimestamp, pLeft, pRight, pCombined, pDuration, pNote, pLoggedByID, pLoggedByName, pBaby]
+        sleep.properties = [sId, sBabyID, sStart, sEnd, sNote, sLoggedByID, sLoggedByName, sBaby]
 
-        model.entities = [laborLog, contraction, baby, feed, diaper, pump]
+        model.entities = [laborLog, contraction, baby, feed, diaper, pump, sleep]
         return model
     }
 }

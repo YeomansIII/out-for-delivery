@@ -22,6 +22,7 @@ private enum NewbornTab: Hashable {
 }
 
 struct NewbornModeView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @State private var appState = AppState.shared
     @State private var selectedTab: NewbornTab = .home
     @State private var showingPreferences = false
@@ -39,6 +40,17 @@ struct NewbornModeView: View {
             .sheet(isPresented: $showingPreferences) {
                 if let baby = activeBaby {
                     BabyPreferencesView(baby: baby)
+                }
+            }
+            // Re-arm every enabled baby's feed reminder the instant the app becomes
+            // active. Background CloudKit pushes are throttled and can arrive late or
+            // be dropped, so this reconciles a peer's feed / interval change against
+            // the freshly-merged store the moment a caregiver looks at the app, rather
+            // than waiting for the next remote-change notification. The reschedule is a
+            // cheap no-op (churn guard) when nothing changed.
+            .onChange(of: scenePhase) { _, newPhase in
+                if newPhase == .active {
+                    Task { await FeedReminderManager.shared.rescheduleAllEnabled() }
                 }
             }
     }
@@ -139,6 +151,7 @@ private struct BabyDashboardView: View {
     @FetchRequest private var feeds: FetchedResults<Feed>
     @FetchRequest private var diapers: FetchedResults<Diaper>
     @FetchRequest private var pumps: FetchedResults<Pump>
+    @FetchRequest private var sleeps: FetchedResults<Sleep>
 
     @State private var sheet: LogSheet?
 
@@ -155,6 +168,17 @@ private struct BabyDashboardView: View {
         _feeds = FetchRequest(sortDescriptors: newestFirst, predicate: predicate)
         _diapers = FetchRequest(sortDescriptors: newestFirst, predicate: predicate)
         _pumps = FetchRequest(sortDescriptors: newestFirst, predicate: predicate)
+        // Sleep has no `timestamp`; it is a ranged event sorted by when it began.
+        _sleeps = FetchRequest(
+            sortDescriptors: [NSSortDescriptor(key: "startDate", ascending: false)],
+            predicate: predicate
+        )
+    }
+
+    /// The baby's in-progress sleep (asleep now), if any. Drives the Sleep/Awake
+    /// toggle and stays reactive off the `sleeps` fetch.
+    private var currentSleep: Sleep? {
+        sleeps.first { $0.isInProgress }
     }
 
     private var unit: VolumeUnit { AppState.shared.volumeUnit }
@@ -375,6 +399,15 @@ private struct BabyDashboardView: View {
         let pumped = pumps
             .filter { calendar.isDate($0.timestamp, inSameDayAs: now) }
             .reduce(0.0) { $0 + ($1.totalVolume ?? 0) }
+        // Time asleep today: an in-progress sleep counts up to now; a sleep spanning
+        // midnight contributes only the portion falling on today.
+        let startOfDay = calendar.startOfDay(for: now)
+        let endOfDay = calendar.date(byAdding: .day, value: 1, to: startOfDay) ?? now
+        let sleptToday = sleeps.reduce(0.0) { total, sleep in
+            let segStart = max(sleep.startDate, startOfDay)
+            let segEnd = min(sleep.endDate ?? now, endOfDay)
+            return total + max(0, segEnd.timeIntervalSince(segStart))
+        }
 
         return HStack(spacing: 0) {
             totalCell("\(feedsToday)", "feeds")
@@ -384,6 +417,8 @@ private struct BabyDashboardView: View {
             totalCell("\(dirty)", "dirty")
             totalsDivider
             totalCell(unit.inputString(fromMilliliters: pumped), "\(unit.abbreviation) pumped")
+            totalsDivider
+            totalCell(sleptToday > 0 ? TimeFormatting.elapsedShort(sleptToday) : "0m", "slept")
         }
         .padding(.vertical, 14)
         .frame(maxWidth: .infinity)
@@ -394,11 +429,16 @@ private struct BabyDashboardView: View {
         VStack(spacing: 3) {
             Text(value)
                 .font(.title3.weight(.semibold).monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
             Text(label)
                 .font(.caption2.weight(.medium))
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
         .frame(maxWidth: .infinity)
+        .padding(.horizontal, 2)
     }
 
     private var totalsDivider: some View {
@@ -413,14 +453,54 @@ private struct BabyDashboardView: View {
         VStack(alignment: .leading, spacing: 9) {
             sectionLabel("Log")
             GlassEffectContainer(spacing: 10) {
-                HStack(spacing: 10) {
-                    quickLogButton(.feed) { sheet = .feed }
-                    nursingQuickButton { sheet = .nursing }
-                    quickLogButton(.diaper) { sheet = .diaper }
-                    quickLogButton(.pump) { sheet = .pump }
+                VStack(spacing: 10) {
+                    HStack(spacing: 10) {
+                        quickLogButton(.feed) { sheet = .feed }
+                        nursingQuickButton { sheet = .nursing }
+                        quickLogButton(.diaper) { sheet = .diaper }
+                        quickLogButton(.pump) { sheet = .pump }
+                    }
+                    sleepToggle
                 }
             }
         }
+    }
+
+    /// The one-tap Sleep/Awake toggle (a full-width, stateful control distinct from the
+    /// "log an event" buttons above). Reads "Sleep" while awake and "Awake" — with a
+    /// live "asleep for" readout — while a session is open. One tap logs instantly.
+    private var sleepToggle: some View {
+        let asleep = currentSleep
+        return Button {
+            if asleep != nil {
+                SleepService.shared.endSleep(for: baby.id)
+            } else {
+                SleepService.shared.startSleep(for: baby.id)
+            }
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: asleep != nil ? "sun.max.fill" : "moon.zzz.fill")
+                    .font(.title2)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(asleep != nil ? "Awake" : "Sleep")
+                        .font(.headline)
+                    if let asleep {
+                        TimelineView(.periodic(from: .now, by: 1)) { context in
+                            Text("Asleep for \(TimeFormatting.elapsedShort(context.date.timeIntervalSince(asleep.startDate)))")
+                                .font(.caption)
+                                .opacity(0.9)
+                        }
+                    }
+                }
+                Spacer()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 12)
+            .padding(.horizontal, 16)
+        }
+        .buttonStyle(.glassProminent)
+        .tint(NewbornEvent.sleep.tint)
+        .accessibilityHint(asleep != nil ? "Logs that the baby woke up" : "Logs that the baby fell asleep")
     }
 
     /// The live nursing timer entry (story 8.1). Shares the feed tint but carries a

@@ -24,6 +24,7 @@ extension Contraction: CaregiverAttributable {}
 extension Feed: CaregiverAttributable {}
 extension Diaper: CaregiverAttributable {}
 extension Pump: CaregiverAttributable {}
+extension Sleep: CaregiverAttributable {}
 
 @MainActor
 @Observable

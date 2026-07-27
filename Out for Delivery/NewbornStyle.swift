@@ -17,12 +17,14 @@ enum NewbornEvent: CaseIterable {
     case feed
     case diaper
     case pump
+    case sleep
 
     var tint: Color {
         switch self {
         case .feed: return .orange
         case .diaper: return .green
         case .pump: return .pink
+        case .sleep: return .indigo
         }
     }
 
@@ -31,6 +33,7 @@ enum NewbornEvent: CaseIterable {
         case .feed: return "drop.fill"
         case .diaper: return "humidity.fill"
         case .pump: return "waveform.path.ecg"
+        case .sleep: return "moon.zzz.fill"
         }
     }
 
@@ -39,6 +42,7 @@ enum NewbornEvent: CaseIterable {
         case .feed: return "Feed"
         case .diaper: return "Diaper"
         case .pump: return "Pump"
+        case .sleep: return "Sleep"
         }
     }
 }

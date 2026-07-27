@@ -21,6 +21,7 @@ struct BabyTimelineView: View {
     @FetchRequest private var feeds: FetchedResults<Feed>
     @FetchRequest private var diapers: FetchedResults<Diaper>
     @FetchRequest private var pumps: FetchedResults<Pump>
+    @FetchRequest private var sleeps: FetchedResults<Sleep>
 
     @State private var filter: TimelineFilter = .all
     @State private var sheet: TimelineSheet?
@@ -33,6 +34,11 @@ struct BabyTimelineView: View {
         _feeds = FetchRequest(sortDescriptors: newestFirst, predicate: predicate)
         _diapers = FetchRequest(sortDescriptors: newestFirst, predicate: predicate)
         _pumps = FetchRequest(sortDescriptors: newestFirst, predicate: predicate)
+        // Sleep positions on the timeline by when it began (it has no `timestamp`).
+        _sleeps = FetchRequest(
+            sortDescriptors: [NSSortDescriptor(key: "startDate", ascending: false)],
+            predicate: predicate
+        )
     }
 
     var body: some View {
@@ -53,6 +59,9 @@ struct BabyTimelineView: View {
                     }
                     Button { sheet = .createPump } label: {
                         Label("Pump", systemImage: NewbornEvent.pump.symbolName)
+                    }
+                    Button { sheet = .createSleep } label: {
+                        Label("Sleep", systemImage: NewbornEvent.sleep.symbolName)
                     }
                 } label: {
                     Label("Add past", systemImage: "plus")
@@ -125,6 +134,7 @@ struct BabyTimelineView: View {
         case .feeds: title = "No feeds logged"
         case .diapers: title = "No diapers logged"
         case .pumps: title = "No pumps logged"
+        case .sleeps: title = "No sleep logged"
         }
         return ContentUnavailableView(
             title,
@@ -142,6 +152,7 @@ struct BabyTimelineView: View {
         if filter.includes(.feed) { result += feeds.map(TimelineItem.feed) }
         if filter.includes(.diaper) { result += diapers.map(TimelineItem.diaper) }
         if filter.includes(.pump) { result += pumps.map(TimelineItem.pump) }
+        if filter.includes(.sleep) { result += sleeps.map(TimelineItem.sleep) }
         return result.sorted { $0.timestamp > $1.timestamp }
     }
 
@@ -176,6 +187,7 @@ struct BabyTimelineView: View {
         case .feed(let feed): return .editFeed(feed)
         case .diaper(let diaper): return .editDiaper(diaper)
         case .pump(let pump): return .editPump(pump)
+        case .sleep(let sleep): return .editSleep(sleep)
         }
     }
 
@@ -184,6 +196,7 @@ struct BabyTimelineView: View {
         case .feed(let feed): FeedService.shared.delete(feed)
         case .diaper(let diaper): DiaperService.shared.delete(diaper)
         case .pump(let pump): PumpService.shared.delete(pump)
+        case .sleep(let sleep): SleepService.shared.delete(sleep)
         }
     }
 
@@ -264,6 +277,24 @@ struct BabyTimelineView: View {
                     note: draft.note
                 )
             }
+        case .createSleep:
+            EditSleepView(creating: Date()) { draft in
+                SleepService.shared.addSleep(
+                    for: baby.id,
+                    startDate: draft.startDate,
+                    endDate: draft.endDate,
+                    note: draft.note
+                )
+            }
+        case .editSleep(let sleep):
+            EditSleepView(editing: sleep) { draft in
+                SleepService.shared.update(
+                    sleep,
+                    startDate: draft.startDate,
+                    endDate: draft.endDate,
+                    note: draft.note
+                )
+            }
         }
     }
 }
@@ -273,7 +304,7 @@ struct BabyTimelineView: View {
 /// The timeline's type filter. `All` is the default; each other case maps to one
 /// `NewbornEvent` and is tinted with that event's color.
 enum TimelineFilter: CaseIterable, Identifiable {
-    case all, feeds, diapers, pumps
+    case all, feeds, diapers, pumps, sleeps
 
     var id: Self { self }
 
@@ -283,6 +314,7 @@ enum TimelineFilter: CaseIterable, Identifiable {
         case .feeds: return "Feeds"
         case .diapers: return "Diapers"
         case .pumps: return "Pumps"
+        case .sleeps: return "Sleep"
         }
     }
 
@@ -292,6 +324,7 @@ enum TimelineFilter: CaseIterable, Identifiable {
         case .feeds: return .feed
         case .diapers: return .diaper
         case .pumps: return .pump
+        case .sleeps: return .sleep
         }
     }
 
@@ -313,6 +346,7 @@ enum TimelineItem: Identifiable {
     case feed(Feed)
     case diaper(Diaper)
     case pump(Pump)
+    case sleep(Sleep)
 
     /// Type-prefixed and keyed on the model's stable UUID (never the objectID, which
     /// swaps temporary→permanent on save).
@@ -321,14 +355,17 @@ enum TimelineItem: Identifiable {
         case .feed(let feed): return "feed-\(feed.id.uuidString)"
         case .diaper(let diaper): return "diaper-\(diaper.id.uuidString)"
         case .pump(let pump): return "pump-\(pump.id.uuidString)"
+        case .sleep(let sleep): return "sleep-\(sleep.id.uuidString)"
         }
     }
 
+    /// A sleep positions by when it began (it has no single `timestamp`).
     var timestamp: Date {
         switch self {
         case .feed(let feed): return feed.timestamp
         case .diaper(let diaper): return diaper.timestamp
         case .pump(let pump): return pump.timestamp
+        case .sleep(let sleep): return sleep.startDate
         }
     }
 
@@ -337,6 +374,7 @@ enum TimelineItem: Identifiable {
         case .feed: return .feed
         case .diaper: return .diaper
         case .pump: return .pump
+        case .sleep: return .sleep
         }
     }
 
@@ -345,6 +383,7 @@ enum TimelineItem: Identifiable {
         case .feed(let feed): return feed.loggedByName
         case .diaper(let diaper): return diaper.loggedByName
         case .pump(let pump): return pump.loggedByName
+        case .sleep(let sleep): return sleep.loggedByName
         }
     }
 
@@ -353,6 +392,7 @@ enum TimelineItem: Identifiable {
         case .feed(let feed): return feed.timelineSummary
         case .diaper(let diaper): return diaper.timelineSummary
         case .pump(let pump): return pump.timelineSummary
+        case .sleep(let sleep): return sleep.timelineSummary
         }
     }
 }
@@ -360,17 +400,19 @@ enum TimelineItem: Identifiable {
 // MARK: - Sheet
 
 private enum TimelineSheet: Identifiable {
-    case createFeed, createDiaper, createPump
-    case editFeed(Feed), editDiaper(Diaper), editPump(Pump)
+    case createFeed, createDiaper, createPump, createSleep
+    case editFeed(Feed), editDiaper(Diaper), editPump(Pump), editSleep(Sleep)
 
     var id: String {
         switch self {
         case .createFeed: return "create-feed"
         case .createDiaper: return "create-diaper"
         case .createPump: return "create-pump"
+        case .createSleep: return "create-sleep"
         case .editFeed(let feed): return "edit-feed-\(feed.id.uuidString)"
         case .editDiaper(let diaper): return "edit-diaper-\(diaper.id.uuidString)"
         case .editPump(let pump): return "edit-pump-\(pump.id.uuidString)"
+        case .editSleep(let sleep): return "edit-sleep-\(sleep.id.uuidString)"
         }
     }
 }

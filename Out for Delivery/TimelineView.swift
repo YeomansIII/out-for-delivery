@@ -117,6 +117,7 @@ struct BabyTimelineView: View {
                         ForEach(group.items) { item in
                             TimelineRowView(
                                 item: item,
+                                sincePrevious: gaps[item.id],
                                 onEdit: { sheet = editSheet(for: item) },
                                 onDelete: { delete(item) }
                             )
@@ -154,6 +155,23 @@ struct BabyTimelineView: View {
         if filter.includes(.pump) { result += pumps.map(TimelineItem.pump) }
         if filter.includes(.sleep) { result += sleeps.map(TimelineItem.sleep) }
         return result.sorted { $0.timestamp > $1.timestamp }
+    }
+
+    /// For each item, the interval since the previous (older) event of the *same* type.
+    /// Keyed by `item.id`; an item that is the oldest of its type has no entry. Computed
+    /// over the full visible set so a gap spans day boundaries. Because both timestamps
+    /// are in the past the value is fixed, so rows render it statically (no live ticking).
+    private var gaps: [String: TimeInterval] {
+        var result: [String: TimeInterval] = [:]
+        var previousByEvent: [NewbornEvent: Date] = [:]
+        // Walk oldest → newest so each item sees the prior same-type timestamp.
+        for item in items.reversed() {
+            if let previous = previousByEvent[item.event] {
+                result[item.id] = item.timestamp.timeIntervalSince(previous)
+            }
+            previousByEvent[item.event] = item.timestamp
+        }
+        return result
     }
 
     /// `items` grouped by calendar day, preserving newest-first order. An ordered
@@ -420,11 +438,21 @@ private enum TimelineSheet: Identifiable {
 // MARK: - Row
 
 /// One timeline entry: type-tinted icon, summary + "logged by" attribution, and a
-/// right column with the clock time over a live "X ago" gap. Tap to edit, swipe to delete.
+/// right column with the clock time over the gap since the previous event of the same
+/// type (e.g. "2h 30m since last feed"). Tap to edit, swipe to delete.
 struct TimelineRowView: View {
     let item: TimelineItem
+    /// Interval since the previous same-type event, or `nil` when this is the oldest of its type.
+    let sincePrevious: TimeInterval?
     let onEdit: () -> Void
     let onDelete: () -> Void
+
+    /// e.g. "2h 30m since last feed"; "first feed" for the oldest event of its type.
+    private var gapText: String {
+        let noun = item.event.title.lowercased()
+        guard let sincePrevious else { return "first \(noun)" }
+        return "\(TimeFormatting.elapsedShort(sincePrevious)) since last \(noun)"
+    }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -445,18 +473,17 @@ struct TimelineRowView: View {
             VStack(alignment: .trailing, spacing: 2) {
                 Text(TimeFormatting.clock(item.timestamp))
                     .font(.subheadline.monospacedDigit())
-                TimelineView(.periodic(from: .now, by: 60)) { context in
-                    Text("\(TimeFormatting.elapsedShort(context.date.timeIntervalSince(item.timestamp))) ago")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
+                Text(gapText)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.trailing)
             }
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle())
         .onTapGesture { onEdit() }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(item.summary) at \(TimeFormatting.clock(item.timestamp))")
+        .accessibilityLabel("\(item.summary) at \(TimeFormatting.clock(item.timestamp)), \(gapText)")
         .accessibilityHint("Double tap to edit")
         .accessibilityAddTraits(.isButton)
         .swipeActions(edge: .trailing) {

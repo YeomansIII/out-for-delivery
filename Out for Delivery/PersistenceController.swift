@@ -333,6 +333,10 @@ final class PersistenceController {
         // Stop on one device suppresses the alarm on the others. New attribute —
         // promote the CloudKit schema Dev→Prod before release.
         let bReminderAck = attr("feedReminderAcknowledgedAt", .dateAttributeType)
+        // Opt-in adaptive reminder + its hard ceiling. New attributes — promote the
+        // CloudKit schema Dev→Prod before release.
+        let bReminderAdaptive = attr("feedReminderAdaptive", .booleanAttributeType, optional: false, defaultValue: false)
+        let bReminderMax = attr("feedReminderMaxInterval", .doubleAttributeType, optional: false, defaultValue: 4.0 * 60 * 60)
         // Per-baby quick-select presets & entry defaults (Epic 16). Presets are stored
         // as compact comma-separated strings for CloudKit safety; nil/empty means "use
         // the seeded, unit-derived defaults". Volumes are canonical ml; a default bottle
@@ -445,6 +449,7 @@ final class PersistenceController {
         laborLog.properties = [llId, llCreatedAt, llContractions]
         contraction.properties = [cId, cStart, cEnd, cNewSession, cLoggedByID, cLoggedByName, cLaborLog]
         baby.properties = [bId, bName, bBirth, bArchived, bCreated, bReminderOn, bInterval, bAlarmID, bReminderAck,
+                           bReminderAdaptive, bReminderMax,
                            bBottleVolPresets, bPumpVolPresets, bPumpDurPresets,
                            bDefaultBottleVol, bDefaultBottleContent, bDefaultFeedKind,
                            bFeeds, bDiapers, bPumps, bSleeps]

@@ -18,7 +18,7 @@ import CoreData
 /// The newborn-mode tabs surfaced in the Liquid Glass bottom bar (design frames
 /// 01/07). Growth is a stub until Epic 12; Family stays in the More menu for now.
 private enum NewbornTab: Hashable {
-    case home, timeline, growth
+    case home, timeline, insights, growth
 }
 
 struct NewbornModeView: View {
@@ -74,6 +74,12 @@ struct NewbornModeView: View {
                 Tab("Timeline", systemImage: "list.bullet", value: NewbornTab.timeline) {
                     NavigationStack {
                         BabyTimelineView(baby: baby)
+                            .toolbar { toolbarContent }
+                    }
+                }
+                Tab("Insights", systemImage: "chart.dots.scatter", value: NewbornTab.insights) {
+                    NavigationStack {
+                        FeedInsightsView(baby: baby)
                             .toolbar { toolbarContent }
                     }
                 }

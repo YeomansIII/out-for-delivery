@@ -171,11 +171,16 @@ final class FeedReminderManager {
         FeedService.shared.save()
 
         let last = FeedService.shared.lastFeed(for: babyID)?.timestamp
+        // Adaptive mode changes only *which* interval is used; every downstream rule
+        // (arming, suppression, acknowledgement, overdue handling) is unchanged. The
+        // interval is resolved fresh on each arm, so it tracks the latest history
+        // without any extra invalidation path.
+        let interval = FeedService.shared.effectiveReminderInterval(for: baby)
         let decision = FeedMath.reminderDecision(
             enabled: baby.feedReminderEnabled,
             archived: baby.isArchived,
             lastFeed: last,
-            interval: baby.feedReminderInterval,
+            interval: interval,
             acknowledgedAt: baby.feedReminderAcknowledgedAt)
 
         // Disabled / archived / overdue / already-acknowledged → ensure no alarm.

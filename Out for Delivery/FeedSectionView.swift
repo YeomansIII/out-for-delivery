@@ -246,6 +246,31 @@ struct FeedSectionView: View {
                     Task { await FeedReminderManager.shared.reschedule(for: baby) }
                 }
 
+                Toggle("Adapt to baby's pattern", isOn: $baby.feedReminderAdaptive)
+                    .onChange(of: baby.feedReminderAdaptive) {
+                        Task { await FeedReminderManager.shared.reschedule(for: baby) }
+                    }
+
+                if baby.feedReminderAdaptive {
+                    Picker("Never wait longer than", selection: $baby.feedReminderMaxInterval) {
+                        ForEach(maxIntervalOptions, id: \.self) { seconds in
+                            Text(intervalLabel(seconds)).tag(seconds)
+                        }
+                    }
+                    .onChange(of: baby.feedReminderMaxInterval) {
+                        Task { await FeedReminderManager.shared.reschedule(for: baby) }
+                    }
+
+                    HStack {
+                        Text("Using now")
+                        Spacer()
+                        Text(adaptiveExplanation)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.trailing)
+                    }
+                    .font(.footnote)
+                }
+
                 if let fire = nextReminderFire {
                     HStack {
                         Text("Next reminder")
@@ -259,18 +284,46 @@ struct FeedSectionView: View {
         } header: {
             Text("Reminder")
         } footer: {
-            Text("If no feed is logged within the interval, an alarm sounds (even on silent or in a Focus), like the Clock app's alarm. Logging a feed resets the timer.")
+            Text(baby.feedReminderAdaptive
+                 ? "The reminder follows how long \(baby.name.isEmpty ? "your baby" : baby.name) usually goes between feeds at this time of day, never waiting longer than the limit above. It falls back to \"Remind after\" until there's enough history. An alarm sounds if no feed is logged in time (even on silent or in a Focus)."
+                 : "If no feed is logged within the interval, an alarm sounds (even on silent or in a Focus), like the Clock app's alarm. Logging a feed resets the timer.")
         }
     }
 
+    /// What the adaptive interval currently resolves to, and whether it's actually the
+    /// learned value or the configured fallback. Keeps the caregiver able to see what
+    /// the model is doing rather than having to trust it blind.
+    private var adaptiveExplanation: String {
+        let effective = FeedService.shared.effectiveReminderInterval(for: baby)
+        let label = TimeFormatting.elapsedShort(effective)
+        return effective == baby.feedReminderInterval && !hasLearnedInterval
+            ? "\(label) · still learning"
+            : "\(label) · from this time of day"
+    }
+
+    /// Whether the model actually produced the interval in use (as opposed to the
+    /// configured value coinciding with it).
+    private var hasLearnedInterval: Bool {
+        guard let last = lastFeed?.timestamp else { return false }
+        let insights = FeedService.shared.insights(for: baby.id)
+        guard insights.hasAdaptiveBaseline else { return false }
+        return insights.stats(atHour: insights.hourOfDay(last))?.isConfident == true
+    }
+
+    /// Ceiling options for the adaptive interval.
+    private var maxIntervalOptions: [TimeInterval] {
+        [2.5, 3, 3.5, 4, 4.5, 5, 6].map { $0 * 3600 }
+    }
+
     /// The fire time of the currently-armed reminder, derived from synced state so it
-    /// stays reactive and hides once a Stop syncs in or the window lapses.
+    /// stays reactive and hides once a Stop syncs in or the window lapses. Uses the
+    /// effective (possibly adaptive) interval so the preview matches what will fire.
     private var nextReminderFire: Date? {
         guard case let .arm(fireDate, _) = FeedMath.reminderDecision(
             enabled: baby.feedReminderEnabled,
             archived: baby.isArchived,
             lastFeed: lastFeed?.timestamp,
-            interval: baby.feedReminderInterval,
+            interval: FeedService.shared.effectiveReminderInterval(for: baby),
             acknowledgedAt: baby.feedReminderAcknowledgedAt) else { return nil }
         return fireDate
     }

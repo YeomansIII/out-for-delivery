@@ -40,6 +40,15 @@ final class Baby: NSManagedObject, Identifiable {
     /// feed window; a newer feed pushes the next fire time past this and re-arms.
     @NSManaged var feedReminderAcknowledgedAt: Date?
 
+    /// Opt-in: derive the reminder interval from this baby's own time-of-day feeding
+    /// pattern (see FeedInsights) instead of using `feedReminderInterval` flat. Off by
+    /// default — the caregiver chooses to hand the timing over.
+    @NSManaged var feedReminderAdaptive: Bool
+    /// Hard ceiling on the adaptive interval: however long the learned pattern says the
+    /// baby goes, the reminder never waits longer than this. Only consulted when
+    /// `feedReminderAdaptive` is on. Defaults to 4 hours.
+    @NSManaged var feedReminderMaxInterval: TimeInterval
+
     // MARK: Per-baby presets & entry defaults (Epic 16)
     //
     // Quick-select presets are stored as compact comma-separated strings for

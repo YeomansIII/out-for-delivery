@@ -33,6 +33,11 @@ struct Out_for_DeliveryApp: App {
         // Resolve the current iCloud identity once so contractions and feeds can be
         // stamped with "who logged it" (attribution is informational, never required).
         Task { await CurrentUserIdentity.shared.warmUp() }
+
+        #if DEBUG
+        // No-ops unless -SeedSampleFeeds / -ResetSampleData is passed (see DebugSampleData).
+        DebugSampleData.seedIfRequested()
+        #endif
     }
 
     var body: some Scene {

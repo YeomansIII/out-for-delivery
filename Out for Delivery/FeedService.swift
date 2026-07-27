@@ -47,6 +47,33 @@ final class FeedService {
         return now.timeIntervalSince(last.timestamp)
     }
 
+    /// This baby's feeds flattened into the pure value type the pattern model consumes.
+    /// The single crossing point from the managed-object graph into `FeedInsights`.
+    func feedPoints(for babyID: UUID) -> [FeedPoint] {
+        feeds(for: babyID).map {
+            FeedPoint(date: $0.timestamp, kind: $0.feedKind, volume: $0.volume, minutes: $0.nursingMinutes)
+        }
+    }
+
+    /// The baby's time-of-day feeding model over the recent window.
+    func insights(for babyID: UUID, now: Date = Date()) -> FeedInsights {
+        FeedInsights(feeds: feedPoints(for: babyID), now: now)
+    }
+
+    /// The interval the reminder should actually use: the caregiver's fixed value, or —
+    /// when they've opted in — one derived from this baby's own pattern, bounded by
+    /// their ceiling. Shared by the scheduler and the settings UI so both agree.
+    func effectiveReminderInterval(for baby: Baby, now: Date = Date()) -> TimeInterval {
+        guard baby.feedReminderAdaptive, let last = lastFeed(for: baby.id)?.timestamp else {
+            return baby.feedReminderInterval
+        }
+        return insights(for: baby.id, now: now).adaptiveInterval(
+            lastFeed: last,
+            configured: baby.feedReminderInterval,
+            maxInterval: baby.feedReminderMaxInterval
+        )
+    }
+
     // MARK: - Mutations
 
     /// Creates and saves a feed with the given details, then re-arms the reminder.

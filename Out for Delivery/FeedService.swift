@@ -105,6 +105,12 @@ final class FeedService {
         feed.baby = baby(with: babyID)
         CurrentUserIdentity.shared.stamp(feed)
         try? context.save()
+        // A baby that's feeding isn't asleep. If a sleep session is open and this feed
+        // falls inside it, the feed *is* the wake-up — close the sleep at the feed's own
+        // time rather than leaving a session running underneath it. Note this covers the
+        // nursing timer too: it saves with the session's start time, so the sleep ends
+        // when nursing began, not when the timer was stopped.
+        SleepService.shared.wake(babyID, at: timestamp)
         rescheduleReminder(for: babyID)
         return feed
     }

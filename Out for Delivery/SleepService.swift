@@ -30,6 +30,12 @@ final class SleepService {
         self.context = PersistenceController.shared.viewContext
     }
 
+    /// For tests: an instance backed by an isolated in-memory store. The app always
+    /// goes through `shared`, which stays on the one shared view context.
+    init(context: NSManagedObjectContext) {
+        self.context = context
+    }
+
     // MARK: - Fetch helpers
 
     /// All sleep sessions for a baby, oldest first.
@@ -100,6 +106,22 @@ final class SleepService {
         open.endDate = max(endDate, open.startDate)
         try? context.save()
         return open
+    }
+
+    /// Ends an open sleep because something happened that means the baby is awake —
+    /// currently, a feed being logged. A no-op if the baby is already awake.
+    ///
+    /// `date` is the waking event's own time, not necessarily now: a feed logged as
+    /// having happened at 3 AM means the baby woke at 3 AM, so the session closes there
+    /// and the recorded sleep length stays true.
+    ///
+    /// Deliberately silent when `date` precedes the open session. Backfilling a feed
+    /// from before the baby went down says nothing about whether they're awake now, and
+    /// importing a history of old feeds must not end tonight's sleep.
+    @discardableResult
+    func wake(_ babyID: UUID, at date: Date = Date()) -> Sleep? {
+        guard let open = currentSleep(for: babyID), date >= open.startDate else { return nil }
+        return endSleep(for: babyID, at: date)
     }
 
     // MARK: - Mutations

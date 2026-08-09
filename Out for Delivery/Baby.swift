@@ -69,6 +69,9 @@ final class Baby: NSManagedObject, Identifiable {
     @NSManaged var defaultBottleContentRaw: String?
     /// Default feed kind (`FeedKind` raw) a new feed opens to. Story 16.6.
     @NSManaged var defaultFeedKindRaw: String?
+    /// Home-screen quick actions the caregiver hid (`QuickAction` raws), comma-separated.
+    /// nil/empty means every action shows. Story 16.11.
+    @NSManaged var hiddenQuickActionsRaw: String?
 
     /// This baby's feeds. The Baby is its own CKShare root, so its feeds travel
     /// with it as children (cascade delete) when the baby is shared.

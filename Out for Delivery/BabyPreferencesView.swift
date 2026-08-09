@@ -2,10 +2,11 @@
 //  BabyPreferencesView.swift
 //  Out for Delivery
 //
-//  Per-baby preferences screen (Epic 16, story 16.8): edit the quick-select presets
-//  and entry defaults a baby uses when logging bottle feeds and pump sessions. Values
-//  are convenience only — they speed up entry and never change what a saved record
-//  means. Clearing a preset group reverts it to the seeded, unit-derived defaults.
+//  Per-baby preferences screen (Epic 16, story 16.8): choose which quick actions the
+//  Home screen shows (16.11), and edit the quick-select presets and entry defaults a
+//  baby uses when logging bottle feeds and pump sessions. Values are convenience only
+//  — they speed up entry and never change what a saved record means. Clearing a preset
+//  group reverts it to the seeded, unit-derived defaults.
 //
 //  Volumes are entered/displayed in the app-wide preferred unit (ml or oz) and stored
 //  canonically as milliliters (see BabyPreferences); durations are whole minutes.
@@ -27,6 +28,7 @@ struct BabyPreferencesView: View {
     @State private var bottleVolumesML: [Double]
     @State private var pumpVolumesML: [Double]
     @State private var pumpDurations: [Int]
+    @State private var hiddenQuickActions: Set<QuickAction>
 
     private var unit: VolumeUnit { appState.volumeUnit }
 
@@ -43,11 +45,13 @@ struct BabyPreferencesView: View {
         _bottleVolumesML = State(initialValue: baby.bottleVolumePresetsML(unit: unit))
         _pumpVolumesML = State(initialValue: baby.pumpVolumePresetsML(unit: unit))
         _pumpDurations = State(initialValue: baby.pumpDurationPresets())
+        _hiddenQuickActions = State(initialValue: baby.hiddenQuickActions)
     }
 
     var body: some View {
         NavigationStack {
             Form {
+                quickActionSection
                 bottleDefaultsSection
                 volumePresetSection(
                     "Bottle quick amounts",
@@ -63,7 +67,7 @@ struct BabyPreferencesView: View {
                 )
                 durationPresetSection
             }
-            .navigationTitle("\(baby.name) Presets")
+            .navigationTitle("\(baby.name) Preferences")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -75,6 +79,44 @@ struct BabyPreferencesView: View {
                 }
             }
         }
+    }
+
+    // MARK: - Home quick actions (story 16.11)
+
+    /// Chooses which event types the baby's Home screen carries — the quick-log button,
+    /// the Recent tile, and the daily total together. A caregiver who never pumps, never
+    /// nurses, or does not track sleep can take that type off the screen completely.
+    private var quickActionSection: some View {
+        Section {
+            ForEach(QuickAction.allCases) { action in
+                Toggle(isOn: visibilityBinding(action)) {
+                    Label {
+                        Text(action.title)
+                    } icon: {
+                        Image(systemName: action.symbolName)
+                            .foregroundStyle(action.tint)
+                    }
+                }
+            }
+        } header: {
+            Text("Show on Home")
+        } footer: {
+            Text("Choose what \(baby.name)'s Home screen shows. Hiding an action removes its quick-log button, its Recent tile, and its daily total. Logged records stay, and Timeline → Add past can still log every type.")
+        }
+    }
+
+    /// Binds a toggle to *visibility*, the inverse of the stored hidden set.
+    private func visibilityBinding(_ action: QuickAction) -> Binding<Bool> {
+        Binding(
+            get: { !hiddenQuickActions.contains(action) },
+            set: { isVisible in
+                if isVisible {
+                    hiddenQuickActions.remove(action)
+                } else {
+                    hiddenQuickActions.insert(action)
+                }
+            }
+        )
     }
 
     // MARK: - Bottle defaults (stories 16.2, 16.3, 16.6)
@@ -187,6 +229,7 @@ struct BabyPreferencesView: View {
     // MARK: - Persist
 
     private func save() {
+        baby.hiddenQuickActions = hiddenQuickActions
         baby.defaultFeedKind = defaultFeedKind
         baby.defaultBottleVolumeML = defaultBottleVolumeML > 0 ? defaultBottleVolumeML : nil
         baby.defaultBottleContent = defaultBottleContent

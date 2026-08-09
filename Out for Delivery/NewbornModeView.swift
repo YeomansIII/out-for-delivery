@@ -122,7 +122,7 @@ struct NewbornModeView: View {
                     Button {
                         showingPreferences = true
                     } label: {
-                        Label("Baby Presets", systemImage: "slider.horizontal.3")
+                        Label("Baby Preferences", systemImage: "slider.horizontal.3")
                     }
                     Divider()
                 }
@@ -341,27 +341,43 @@ private struct BabyDashboardView: View {
 
     // MARK: Recent tiles
 
+    /// A tile shows only while its type is still a visible quick action (story 16.11),
+    /// so hiding what you don't track clears it from Recent too. Feeds keep their tile
+    /// while *either* Feed or Nursing shows, because both log the same record.
+    @ViewBuilder
     private var recentSection: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            sectionLabel("Recent")
-            HStack(spacing: 9) {
-                NavigationLink { FeedDetailView(baby: baby) } label: {
-                    RecentTile(event: .feed, title: "Last feed",
-                               timestamp: feeds.first?.timestamp, detail: feedDetail)
-                }
-                .buttonStyle(.plain)
+        let visible = baby.visibleQuickActions
+        let showFeed = visible.contains(.feed) || visible.contains(.nursing)
+        let showDiaper = visible.contains(.diaper)
+        let showPump = visible.contains(.pump)
+        if showFeed || showDiaper || showPump {
+            VStack(alignment: .leading, spacing: 9) {
+                sectionLabel("Recent")
+                HStack(spacing: 9) {
+                    if showFeed {
+                        NavigationLink { FeedDetailView(baby: baby) } label: {
+                            RecentTile(event: .feed, title: "Last feed",
+                                       timestamp: feeds.first?.timestamp, detail: feedDetail)
+                        }
+                        .buttonStyle(.plain)
+                    }
 
-                NavigationLink { DiaperListView(baby: baby) } label: {
-                    RecentTile(event: .diaper, title: "Last change",
-                               timestamp: diapers.first?.timestamp, detail: diaperDetail)
-                }
-                .buttonStyle(.plain)
+                    if showDiaper {
+                        NavigationLink { DiaperListView(baby: baby) } label: {
+                            RecentTile(event: .diaper, title: "Last change",
+                                       timestamp: diapers.first?.timestamp, detail: diaperDetail)
+                        }
+                        .buttonStyle(.plain)
+                    }
 
-                NavigationLink { PumpListView(baby: baby) } label: {
-                    RecentTile(event: .pump, title: "Last pump",
-                               timestamp: pumps.first?.timestamp, detail: pumpDetail)
+                    if showPump {
+                        NavigationLink { PumpListView(baby: baby) } label: {
+                            RecentTile(event: .pump, title: "Last pump",
+                                       timestamp: pumps.first?.timestamp, detail: pumpDetail)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
-                .buttonStyle(.plain)
             }
         }
     }
@@ -395,40 +411,74 @@ private struct BabyDashboardView: View {
 
     // MARK: Daily totals
 
-    private var totalsCard: some View {
+    /// One figure in the totals strip.
+    private struct TotalCell: Identifiable {
+        let id: String
+        let value: String
+        let label: String
+    }
+
+    /// Today's totals, limited to the types still visible on this baby's Home screen
+    /// (story 16.11) so a hidden action leaves no leftover column. Feeds count while
+    /// *either* Feed or Nursing shows, because both log the same record.
+    private var todaysTotals: [TotalCell] {
+        let visible = baby.visibleQuickActions
         let calendar = Calendar.current
         let now = Date()
-        let feedsToday = feeds.filter { calendar.isDate($0.timestamp, inSameDayAs: now) }.count
-        let todayDiapers = diapers.filter { calendar.isDate($0.timestamp, inSameDayAs: now) }
-        let wet = todayDiapers.filter(\.isWet).count
-        let dirty = todayDiapers.filter(\.isDirty).count
-        let pumped = pumps
-            .filter { calendar.isDate($0.timestamp, inSameDayAs: now) }
-            .reduce(0.0) { $0 + ($1.totalVolume ?? 0) }
-        // Time asleep today: an in-progress sleep counts up to now; a sleep spanning
-        // midnight contributes only the portion falling on today.
-        let startOfDay = calendar.startOfDay(for: now)
-        let endOfDay = calendar.date(byAdding: .day, value: 1, to: startOfDay) ?? now
-        let sleptToday = sleeps.reduce(0.0) { total, sleep in
-            let segStart = max(sleep.startDate, startOfDay)
-            let segEnd = min(sleep.endDate ?? now, endOfDay)
-            return total + max(0, segEnd.timeIntervalSince(segStart))
+        var cells: [TotalCell] = []
+
+        if visible.contains(.feed) || visible.contains(.nursing) {
+            let feedsToday = feeds.filter { calendar.isDate($0.timestamp, inSameDayAs: now) }.count
+            cells.append(TotalCell(id: "feeds", value: "\(feedsToday)", label: "feeds"))
         }
 
-        return HStack(spacing: 0) {
-            totalCell("\(feedsToday)", "feeds")
-            totalsDivider
-            totalCell("\(wet)", "wet")
-            totalsDivider
-            totalCell("\(dirty)", "dirty")
-            totalsDivider
-            totalCell(unit.inputString(fromMilliliters: pumped), "\(unit.abbreviation) pumped")
-            totalsDivider
-            totalCell(sleptToday > 0 ? TimeFormatting.elapsedShort(sleptToday) : "0m", "slept")
+        if visible.contains(.diaper) {
+            let todayDiapers = diapers.filter { calendar.isDate($0.timestamp, inSameDayAs: now) }
+            cells.append(TotalCell(id: "wet", value: "\(todayDiapers.filter(\.isWet).count)", label: "wet"))
+            cells.append(TotalCell(id: "dirty", value: "\(todayDiapers.filter(\.isDirty).count)", label: "dirty"))
         }
-        .padding(.vertical, 14)
-        .frame(maxWidth: .infinity)
-        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
+
+        if visible.contains(.pump) {
+            let pumped = pumps
+                .filter { calendar.isDate($0.timestamp, inSameDayAs: now) }
+                .reduce(0.0) { $0 + ($1.totalVolume ?? 0) }
+            cells.append(TotalCell(id: "pumped",
+                                   value: unit.inputString(fromMilliliters: pumped),
+                                   label: "\(unit.abbreviation) pumped"))
+        }
+
+        if visible.contains(.sleep) {
+            // Time asleep today: an in-progress sleep counts up to now; a sleep spanning
+            // midnight contributes only the portion falling on today.
+            let startOfDay = calendar.startOfDay(for: now)
+            let endOfDay = calendar.date(byAdding: .day, value: 1, to: startOfDay) ?? now
+            let sleptToday = sleeps.reduce(0.0) { total, sleep in
+                let segStart = max(sleep.startDate, startOfDay)
+                let segEnd = min(sleep.endDate ?? now, endOfDay)
+                return total + max(0, segEnd.timeIntervalSince(segStart))
+            }
+            cells.append(TotalCell(id: "slept",
+                                   value: sleptToday > 0 ? TimeFormatting.elapsedShort(sleptToday) : "0m",
+                                   label: "slept"))
+        }
+
+        return cells
+    }
+
+    @ViewBuilder
+    private var totalsCard: some View {
+        let cells = todaysTotals
+        if !cells.isEmpty {
+            HStack(spacing: 0) {
+                ForEach(Array(cells.enumerated()), id: \.element.id) { index, cell in
+                    if index > 0 { totalsDivider }
+                    totalCell(cell.value, cell.label)
+                }
+            }
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity)
+            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
+        }
     }
 
     private func totalCell(_ value: String, _ label: String) -> some View {
@@ -455,18 +505,31 @@ private struct BabyDashboardView: View {
 
     // MARK: Quick log
 
+    /// The quick-log row, carrying only the actions this baby shows (story 16.11).
+    /// Hiding every action drops the section entirely; the Timeline's "Add past" menu
+    /// still logs any type.
+    @ViewBuilder
     private var quickLogSection: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            sectionLabel("Log")
-            GlassEffectContainer(spacing: 10) {
-                VStack(spacing: 10) {
-                    HStack(spacing: 10) {
-                        quickLogButton(.feed) { sheet = .feed }
-                        nursingQuickButton { sheet = .nursing }
-                        quickLogButton(.diaper) { sheet = .diaper }
-                        quickLogButton(.pump) { sheet = .pump }
+        let visible = baby.visibleQuickActions
+        // Sleep is a stateful full-width toggle rather than a "log an event" button, so
+        // it keeps its own row below the others.
+        let buttons = visible.filter { $0 != .sleep }
+        if !visible.isEmpty {
+            VStack(alignment: .leading, spacing: 9) {
+                sectionLabel("Log")
+                GlassEffectContainer(spacing: 10) {
+                    VStack(spacing: 10) {
+                        if !buttons.isEmpty {
+                            HStack(spacing: 10) {
+                                ForEach(buttons) { action in
+                                    quickLogButton(action)
+                                }
+                            }
+                        }
+                        if visible.contains(.sleep) {
+                            sleepToggle
+                        }
                     }
-                    sleepToggle
                 }
             }
         }
@@ -509,14 +572,16 @@ private struct BabyDashboardView: View {
         .accessibilityHint(asleep != nil ? "Logs that the baby woke up" : "Logs that the baby fell asleep")
     }
 
-    /// The live nursing timer entry (story 8.1). Shares the feed tint but carries a
-    /// stopwatch glyph to read as "time it live" rather than "log a bottle".
-    private func nursingQuickButton(action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    /// One quick-log button. Nursing opens the live timer (story 8.1); the rest open a
+    /// create editor for their type.
+    private func quickLogButton(_ action: QuickAction) -> some View {
+        Button {
+            sheet = logSheet(for: action)
+        } label: {
             VStack(spacing: 8) {
-                Image(systemName: "stopwatch.fill")
+                Image(systemName: action.symbolName)
                     .font(.title2)
-                Text("Nursing")
+                Text(action.title)
                     .font(.headline)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -525,26 +590,21 @@ private struct BabyDashboardView: View {
             .padding(.vertical, 14)
         }
         .buttonStyle(.glassProminent)
-        .tint(NewbornEvent.feed.tint)
-        .accessibilityHint("Opens the live nursing timer")
+        .tint(action.tint)
+        .accessibilityHint(action == .nursing
+                           ? "Opens the live nursing timer"
+                           : "Opens a new \(action.title.lowercased()) to log")
     }
 
-    private func quickLogButton(_ event: NewbornEvent, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 8) {
-                Image(systemName: event.symbolName)
-                    .font(.title2)
-                Text(event.title)
-                    .font(.headline)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 14)
+    /// The sheet a quick action presents. Sleep has none — it is the stateful toggle.
+    private func logSheet(for action: QuickAction) -> LogSheet? {
+        switch action {
+        case .feed: return .feed
+        case .nursing: return .nursing
+        case .diaper: return .diaper
+        case .pump: return .pump
+        case .sleep: return nil
         }
-        .buttonStyle(.glassProminent)
-        .tint(event.tint)
-        .accessibilityHint("Opens a new \(event.title.lowercased()) to log")
     }
 
     private func sectionLabel(_ text: String) -> some View {

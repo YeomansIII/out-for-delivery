@@ -347,6 +347,9 @@ final class PersistenceController {
         let bDefaultBottleVol = attr("defaultBottleVolume", .doubleAttributeType, optional: false, defaultValue: 0)
         let bDefaultBottleContent = attr("defaultBottleContentRaw", .stringAttributeType)
         let bDefaultFeedKind = attr("defaultFeedKindRaw", .stringAttributeType)
+        // Hidden Home-screen quick actions (`QuickAction` raws, comma-separated; nil =
+        // show all). New attribute — promote the CloudKit schema Dev→Prod before release.
+        let bHiddenQuickActions = attr("hiddenQuickActionsRaw", .stringAttributeType)
 
         // Feed
         let fId = attr("id", .UUIDAttributeType)
@@ -452,6 +455,7 @@ final class PersistenceController {
                            bReminderAdaptive, bReminderMax,
                            bBottleVolPresets, bPumpVolPresets, bPumpDurPresets,
                            bDefaultBottleVol, bDefaultBottleContent, bDefaultFeedKind,
+                           bHiddenQuickActions,
                            bFeeds, bDiapers, bPumps, bSleeps]
         feed.properties = [fId, fBabyID, fTimestamp, fKind, fVolume, fLeft, fRight, fNote, fBottleContent, fLoggedByID, fLoggedByName, fBaby]
         diaper.properties = [dId, dBabyID, dTimestamp, dKind, dColor, dConsistency, dNote, dLoggedByID, dLoggedByName, dBaby]

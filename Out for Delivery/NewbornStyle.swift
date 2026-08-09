@@ -47,6 +47,42 @@ enum NewbornEvent: CaseIterable {
     }
 }
 
+/// The one-tap actions on the newborn Home screen. A caregiver can hide the ones a
+/// baby does not need — no pumping, no nursing, or sleep left untracked — so the Log
+/// row carries only what they use (story 16.11). Hiding is display-only: existing
+/// records stay, and Timeline → "Add past" still logs every type.
+enum QuickAction: String, CaseIterable, Identifiable {
+    case feed
+    case nursing
+    case diaper
+    case pump
+    case sleep
+
+    var id: String { rawValue }
+
+    /// The event type this action logs. Drives the shared tint, and the glyph for
+    /// every action except nursing.
+    var event: NewbornEvent {
+        switch self {
+        case .feed, .nursing: return .feed
+        case .diaper: return .diaper
+        case .pump: return .pump
+        case .sleep: return .sleep
+        }
+    }
+
+    var tint: Color { event.tint }
+
+    /// Nursing carries a stopwatch to read as "time it live" rather than "log a bottle".
+    var symbolName: String {
+        self == .nursing ? "stopwatch.fill" : event.symbolName
+    }
+
+    var title: String {
+        self == .nursing ? "Nursing" : event.title
+    }
+}
+
 extension DiaperColor {
     /// The swatch shown in the color picker and on dirty-diaper rows. Mirrors the
     /// stool-color reference shades from the design.

@@ -72,6 +72,23 @@ enum BabyPreferences {
             .filter { $0 > 0 }
         return values.isEmpty ? nil : values
     }
+
+    /// Encodes the hidden quick actions in canonical order (story 16.11).
+    static func encode(actions: Set<QuickAction>) -> String {
+        QuickAction.allCases
+            .filter(actions.contains)
+            .map(\.rawValue)
+            .joined(separator: ",")
+    }
+
+    /// Decodes a stored quick-action list, dropping raws this build does not know.
+    /// An empty result means "hide nothing", which is the default.
+    static func decodeActions(_ raw: String?) -> Set<QuickAction> {
+        guard let raw, !raw.isEmpty else { return [] }
+        return Set(raw
+            .split(separator: ",")
+            .compactMap { QuickAction(rawValue: $0.trimmingCharacters(in: .whitespaces)) })
+    }
 }
 
 // MARK: - Typed accessors on Baby
@@ -126,5 +143,22 @@ extension Baby {
     var defaultFeedKind: FeedKind? {
         get { defaultFeedKindRaw.flatMap(FeedKind.init(rawValue:)) }
         set { defaultFeedKindRaw = newValue?.rawValue }
+    }
+
+    /// Home-screen quick actions the caregiver hid. Empty — the default for every
+    /// existing and new baby — means every action shows. Story 16.11.
+    var hiddenQuickActions: Set<QuickAction> {
+        get { BabyPreferences.decodeActions(hiddenQuickActionsRaw) }
+        set {
+            hiddenQuickActionsRaw = newValue.isEmpty
+                ? nil
+                : BabyPreferences.encode(actions: newValue)
+        }
+    }
+
+    /// The Home-screen quick actions to show, in canonical order.
+    var visibleQuickActions: [QuickAction] {
+        let hidden = hiddenQuickActions
+        return QuickAction.allCases.filter { !hidden.contains($0) }
     }
 }

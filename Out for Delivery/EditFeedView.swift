@@ -62,6 +62,10 @@ struct EditFeedView: View {
     @State private var leftMinutes: Int
     @State private var rightMinutes: Int
     @State private var note: String
+    /// The amount as typed, in the current unit. Kept in step with `volumeML` both ways
+    /// so the +/- buttons and the presets stay live while the keypad is open.
+    @State private var volumeText: String
+    @FocusState private var volumeFieldFocused: Bool
 
     private var unit: VolumeUnit { appState.volumeUnit }
 
@@ -73,7 +77,9 @@ struct EditFeedView: View {
         self.onSave = onSave
         _timestamp = State(initialValue: Date())
         _mode = State(initialValue: kind == .breast ? .nursing : .bottle)
-        _volumeML = State(initialValue: baby?.defaultBottleVolumeML ?? 0)
+        let initialVolume = baby?.defaultBottleVolumeML ?? 0
+        _volumeML = State(initialValue: initialVolume)
+        _volumeText = State(initialValue: Self.inputText(initialVolume))
         _bottle = State(initialValue: baby?.defaultBottleContent)
         _leftMinutes = State(initialValue: 0)
         _rightMinutes = State(initialValue: 0)
@@ -87,7 +93,9 @@ struct EditFeedView: View {
         self.onSave = onSave
         _timestamp = State(initialValue: feed.timestamp)
         _mode = State(initialValue: feed.feedKind == .breast ? .nursing : .bottle)
-        _volumeML = State(initialValue: feed.volume ?? 0)
+        let initialVolume = feed.volume ?? 0
+        _volumeML = State(initialValue: initialVolume)
+        _volumeText = State(initialValue: Self.inputText(initialVolume))
         _bottle = State(initialValue: feed.bottle)
         _leftMinutes = State(initialValue: feed.leftMinutes ?? 0)
         _rightMinutes = State(initialValue: feed.rightMinutes ?? 0)
@@ -154,15 +162,28 @@ struct EditFeedView: View {
                 .tint(.secondary)
 
                 VStack(spacing: 0) {
-                    Text(unit.inputString(fromMilliliters: volumeML))
+                    // The amount doubles as the entry field: tap it for a keypad and
+                    // type an exact number, instead of stepping to it. The steppers and
+                    // presets write here too, so both ways of entering agree.
+                    TextField("0", text: $volumeText)
                         .font(.system(size: 54, weight: .semibold).monospacedDigit())
-                        .contentTransition(.numericText())
+                        .multilineTextAlignment(.center)
+                        // Whole ml, but ounces need a decimal point (e.g. 3.5 oz).
+                        .keyboardType(unit == .ounces ? .decimalPad : .numberPad)
+                        .focused($volumeFieldFocused)
+                        .accessibilityLabel("Amount in \(unit.abbreviation)")
+                        .toolbar {
+                            ToolbarItemGroup(placement: .keyboard) {
+                                Spacer()
+                                Button("Done") { volumeFieldFocused = false }
+                                    .fontWeight(.semibold)
+                            }
+                        }
                     Text(unit.abbreviation)
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.secondary)
                 }
                 .frame(minWidth: 120)
-                .animation(.snappy, value: volumeML)
 
                 stepButton(systemName: "plus") {
                     volumeML += stepML
@@ -180,6 +201,34 @@ struct EditFeedView: View {
             }
         }
         .padding(.vertical, 6)
+        // Typed text wins while the caregiver types; an unparsable or empty field means
+        // "no amount recorded" (0), matching what Save already stores as nil. Only a
+        // real edit writes back, so re-displaying the field (a preset, a unit switch)
+        // never rounds the stored millilitres to what the field happens to show.
+        .onChange(of: volumeText) { _, text in
+            guard volumeFieldFocused else { return }
+            volumeML = unit.milliliters(fromInput: text) ?? 0
+        }
+        // The steppers and presets move `volumeML`; mirror that back into the field,
+        // but leave a half-typed entry alone when it already means this amount.
+        .onChange(of: volumeML) { _, ml in
+            let typed = unit.milliliters(fromInput: volumeText)
+            if typed == nil || abs(typed! - ml) > 0.05 {
+                volumeText = Self.inputText(ml)
+            }
+        }
+        // Switching ml ↔ oz re-displays the same amount in the new unit.
+        .onChange(of: unit) { _, newUnit in
+            volumeText = Self.inputText(volumeML, unit: newUnit)
+        }
+    }
+
+    /// The field text for a stored (ml) amount. Zero shows as an empty field so the
+    /// placeholder "0" reads as "nothing recorded yet" rather than a typed zero.
+    private static func inputText(_ milliliters: Double, unit: VolumeUnit? = nil) -> String {
+        guard milliliters > 0 else { return "" }
+        let unit = unit ?? AppState.shared.volumeUnit
+        return unit.inputString(fromMilliliters: milliliters)
     }
 
     private func stepButton(systemName: String, action: @escaping () -> Void) -> some View {

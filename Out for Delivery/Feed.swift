@@ -188,4 +188,15 @@ enum VolumeUnit: String, CaseIterable, Hashable {
         case .ounces: return String(format: "%.1f", value)
         }
     }
+
+    /// Parses an amount typed in this unit into canonical milliliters, or nil when the
+    /// text is not a usable number. Accepts either decimal separator, because a keypad
+    /// in some locales types a comma.
+    func milliliters(fromInput text: String) -> Double? {
+        let normalized = text
+            .trimmingCharacters(in: .whitespaces)
+            .replacingOccurrences(of: ",", with: ".")
+        guard let value = Double(normalized), value.isFinite, value >= 0 else { return nil }
+        return toMilliliters(value)
+    }
 }

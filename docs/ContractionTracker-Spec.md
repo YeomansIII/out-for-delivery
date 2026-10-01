@@ -37,7 +37,7 @@ These are the conventions the app computes against. They follow standard childbi
 
 ## 3. Platform & tech stack
 
-- **Deployment target:** iOS 26.0. (Target device is an iPhone 14 Pro or newer → Dynamic Island + interactive Live Activity buttons both available.)
+- **Deployment target:** iOS 27.0 (raised from 26.0 on 2026-10-01). (Target device is an iPhone 14 Pro or newer → Dynamic Island + interactive Live Activity buttons both available.)
 - **Language:** Swift 6 (strict concurrency on).
 - **UI:** SwiftUI, Liquid Glass design system (§12).
 - **State:** `@Observable` services/view models (Observation framework). No `ObservableObject`.

@@ -20,8 +20,8 @@ Built for one job, done well: open the app, hit a big **Start** / **Stop** butto
 
 ## Requirements
 
-- **iOS 26.0+** (iPhone 14 Pro or newer recommended for Dynamic Island + interactive Live Activity buttons)
-- **Xcode 26+**, Swift 6 (strict concurrency)
+- **iOS 27.0+** (iPhone 14 Pro or newer recommended for Dynamic Island + interactive Live Activity buttons)
+- **Xcode 27+**, Swift 6 (strict concurrency)
 - An Apple Developer account and an iCloud-enabled CloudKit container for sync
 
 ## Tech stack

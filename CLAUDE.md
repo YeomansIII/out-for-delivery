@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-**Out for Delivery** is a single-purpose iOS app (iOS 26+, Swift 6 strict concurrency) with two modes: a labor **contraction timer** with a Lock Screen / Dynamic Island Live Activity, and a **newborn-care tracking** mode for after the birth. It is themed as a package-delivery tracker but keeps all medical numbers exact and literal. It is explicitly **not a medical device**.
+**Out for Delivery** is a single-purpose iOS app (iOS 27+, Swift 6 strict concurrency) with two modes: a labor **contraction timer** with a Lock Screen / Dynamic Island Live Activity, and a **newborn-care tracking** mode for after the birth. It is themed as a package-delivery tracker but keeps all medical numbers exact and literal. It is explicitly **not a medical device**.
 
 In **labor mode**, the contraction experience stays calm and passive — never add alarms, notifications, or instructions to act; the pattern readout only informs. **Newborn mode** has one deliberate, scoped exception: the per-baby, opt-in **feed-on-demand reminder** (AlarmKit), which fires an alarm-style alert that can wake a caregiver because going too long without a newborn feed matters clinically. It is off by default and fully caregiver-controlled (toggle + adjustable interval). Outside that one feature, newborn mode stays passive too — don't add other alarms or nagging notifications.
 

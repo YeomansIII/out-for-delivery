@@ -78,6 +78,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				ContractionActivityAttributes.swift,
+				FeedClockActivityAttributes.swift,
 				ToggleContractionIntent.swift,
 			);
 			target = 9619DFDB2FE47E1900506BB5 /* LiveActivityExtension */;

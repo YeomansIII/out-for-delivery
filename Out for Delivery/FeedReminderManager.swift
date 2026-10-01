@@ -64,6 +64,8 @@ final class FeedReminderManager {
             baby.feedReminderAcknowledgedAt = Date()
             FeedService.shared.save()
             Logger.reminder.info("Stop intent: acknowledged \(babyID, privacy: .public), saved for sync")
+            // With the alarm gone, the passive clock (if on) takes its place.
+            Task { await FeedClockActivityManager.shared.refresh() }
         }
     }
 
@@ -119,6 +121,9 @@ final class FeedReminderManager {
     func reschedule(for baby: Baby) async {
         let babyID = baby.id
         await run { [self] in await performReschedule(babyID: babyID) }
+        // The passive feed clock hides while an alarm is armed, so it follows every
+        // reschedule (this is also the path every feed change takes).
+        await FeedClockActivityManager.shared.refresh()
     }
 
     /// Cancels the baby's reminder outright (e.g. the toggle is turned off). Kept
@@ -136,8 +141,12 @@ final class FeedReminderManager {
     /// change syncs in — we don't know which baby changed, so we refresh them all.
     func rescheduleAllEnabled() async {
         for baby in FeedService.shared.allBabies() where baby.feedReminderEnabled && !baby.isArchived {
-            await reschedule(for: baby)
+            let babyID = baby.id
+            await run { [self] in await performReschedule(babyID: babyID) }
         }
+        // Refresh the clock once, for every baby — including babies with the
+        // reminder off, whose feeds can also sync in from a peer.
+        await FeedClockActivityManager.shared.refresh()
     }
 
     // MARK: - Serial chain

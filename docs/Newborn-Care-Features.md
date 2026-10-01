@@ -90,6 +90,8 @@ This is the priority alerting feature for newborn mode. Rather than a fixed cloc
 
 8.17. As a caregiver, I want to see the time remaining until the next feed reminder (on the dashboard and feed screen), so that I know at a glance when the next alert will fire.
 
+8.27. As a caregiver, I want an optional "time since last feed" clock on the Lock Screen and in the Dynamic Island that never alerts, so that I can see how long it has been without arming an alarm. *(Built. Opt-in per baby and device-local (`FeedClockActivityManager`, `FeedClockActivityAttributes`, `FeedClockLiveActivity`). It is a separate ActivityKit activity because the AlarmKit countdown activity cannot exist without an alarm. It hides while this device has an armed reminder alarm for the baby, because the alarm's activity shows the same clock.)*
+
 ### Feeding plan & targets — *Deferred (post-initial)*
 
 > **Deferred (2026-06-25):** Provider-prescribed feeding *schedules* and *volume targets* are pushed back past the initial newborn release. The resetting feed-on-demand reminder above covers the core "don't go too long without a feed" need; fixed clock schedules and age-based volume targets are a later enhancement. Stories retained below for when this is brought back into scope.

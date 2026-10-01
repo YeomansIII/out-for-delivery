@@ -5,7 +5,8 @@
 //  The feed-tracking portion of the newborn dashboard for one baby: a live
 //  "time since last feed" readout (tap to edit the last feed), Log Bottle / Log
 //  Breast actions that open a pre-typed editor (the feed is created on Save), the
-//  recent-feeds list (edit / delete), and the per-baby feed-on-demand reminder controls.
+//  recent-feeds list (edit / delete), the per-baby feed-on-demand reminder controls,
+//  and the passive Lock Screen "time since last feed" clock toggle.
 //
 
 import SwiftUI
@@ -22,6 +23,9 @@ struct FeedSectionView: View {
     @State private var showCSVImporter = false
     @State private var importResultMessage = ""
     @State private var showImportResult = false
+
+    /// Device-local, so it is mirrored here rather than bound to the synced Baby.
+    @State private var feedClockEnabled: Bool
 
     /// Which editor sheet is shown. Create mode carries no model (the feed is
     /// inserted only on Save), so presenting it never races an insert-driven
@@ -46,6 +50,7 @@ struct FeedSectionView: View {
     init(baby: Baby) {
         _baby = ObservedObject(wrappedValue: baby)
         let id = baby.id
+        _feedClockEnabled = State(initialValue: FeedClockActivityManager.shared.isEnabled(for: id))
         _feeds = FetchRequest(
             sortDescriptors: [NSSortDescriptor(key: "timestamp", ascending: false)],
             predicate: NSPredicate(format: "babyID == %@", id as CVarArg)
@@ -60,6 +65,7 @@ struct FeedSectionView: View {
             logButtonSection
             unitsSection
             reminderSection
+            feedClockSection
             if !feeds.isEmpty { recentSection }
             dataSection
         }
@@ -288,6 +294,28 @@ struct FeedSectionView: View {
                  ? "The reminder follows how long \(baby.name.isEmpty ? "your baby" : baby.name) usually goes between feeds at this time of day, never waiting longer than the limit above. It falls back to \"Remind after\" until there's enough history. An alarm sounds if no feed is logged in time (even on silent or in a Focus)."
                  : "If no feed is logged within the interval, an alarm sounds (even on silent or in a Focus), like the Clock app's alarm. Logging a feed resets the timer.")
         }
+    }
+
+    // MARK: - Lock Screen clock
+
+    private var feedClockSection: some View {
+        Section {
+            Toggle("Time since last feed", isOn: $feedClockEnabled)
+                .onChange(of: feedClockEnabled) {
+                    FeedClockActivityManager.shared.setEnabled(feedClockEnabled, for: baby.id)
+                }
+        } header: {
+            Text("Lock Screen")
+        } footer: {
+            Text(feedClockFooter)
+        }
+    }
+
+    private var feedClockFooter: String {
+        if feedClockEnabled && !FeedClockActivityManager.shared.areActivitiesEnabled {
+            return "Live Activities are off for this app. Turn them on in Settings to see the clock."
+        }
+        return "Shows a live clock of the time since the last feed on the Lock Screen and in the Dynamic Island. It never sounds an alert. This setting applies to this iPhone only. While a reminder counts down, the reminder shows there instead."
     }
 
     /// What the adaptive interval currently resolves to, and whether it's actually the

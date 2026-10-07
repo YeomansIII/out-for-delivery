@@ -77,7 +77,8 @@ final class Diaper: NSManagedObject, Identifiable {
 
 /// What a diaper change contained. Stored as the raw string in `Diaper.kind` for
 /// CloudKit safety. Color/consistency only apply when stool is present.
-enum DiaperKind: String, CaseIterable, Hashable {
+/// Nonisolated so Siri can use it as an `AppEnum` (see SiriIntents.swift).
+nonisolated enum DiaperKind: String, CaseIterable, Hashable, Sendable {
     case wet
     case dirty
     case both

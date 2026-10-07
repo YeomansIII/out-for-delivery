@@ -22,8 +22,9 @@ import Observation
 
 /// Which breast a nursing segment is on. A standalone type (not SwiftUI's `Edge`) so
 /// the nursing vocabulary stays explicit. Stored only transiently — the committed Feed
-/// keeps minutes per side, not a side enum.
-enum NursingSide: String, CaseIterable, Hashable {
+/// keeps minutes per side, not a side enum. Nonisolated so Siri can use it as an
+/// `AppEnum` (see SiriIntents.swift).
+nonisolated enum NursingSide: String, CaseIterable, Hashable, Sendable {
     case left
     case right
 

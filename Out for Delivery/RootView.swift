@@ -7,6 +7,7 @@
 //
 
 import SwiftUI
+import AppIntents
 import CoreData
 
 struct RootView: View {
@@ -45,6 +46,11 @@ struct RootView: View {
         }
         .task(id: babies.map(\.id)) {
             reconcileActiveBaby()
+        }
+        // Siri phrases that name a baby ("When did Ava last eat") match against the
+        // current babies, so refresh them when a baby is added, renamed, or removed.
+        .task(id: babies.map { "\($0.id):\($0.name)" }) {
+            OutForDeliveryShortcuts.updateAppShortcutParameters()
         }
     }
 

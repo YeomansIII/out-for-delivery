@@ -113,7 +113,8 @@ final class Feed: NSManagedObject, Identifiable {
 /// What kind of feed this was. Bottle feeds carry a `volume`; nursing ("breast")
 /// is timed (minutes per side) and gets its detailed capture with the nursing
 /// stories. Stored as the raw string in `Feed.kind` for CloudKit safety.
-enum FeedKind: String, CaseIterable, Hashable {
+/// Nonisolated so Siri can use it as an `AppEnum` (see SiriIntents.swift).
+nonisolated enum FeedKind: String, CaseIterable, Hashable, Sendable {
     case bottle
     case breast
     case unspecified
@@ -129,7 +130,8 @@ enum FeedKind: String, CaseIterable, Hashable {
 
 /// What a bottle feed contained (story 8.7). Stored as the raw string in
 /// `Feed.bottleContentRaw` for CloudKit safety. Applies to bottle feeds only.
-enum BottleContent: String, CaseIterable, Hashable {
+/// Nonisolated so Siri can use it as an `AppEnum` (see SiriIntents.swift).
+nonisolated enum BottleContent: String, CaseIterable, Hashable, Sendable {
     case formula
     case breastMilk
 

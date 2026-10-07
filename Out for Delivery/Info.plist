@@ -6,6 +6,13 @@
 	<string>Poops, Pumps, Feeds</string>
 	<key>CKSharingSupported</key>
 	<true/>
+	<key>INAlternativeAppNames</key>
+	<array>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>Baby Log</string>
+		</dict>
+	</array>
 	<key>NSAlarmKitUsageDescription</key>
 	<string>Feed reminders alert you when a feed is due, even when your device is silent or in a Focus, so you don't miss a feeding.</string>
 	<key>NSSupportsLiveActivities</key>

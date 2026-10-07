@@ -160,6 +160,7 @@ private struct BabyDashboardView: View {
     @FetchRequest private var sleeps: FetchedResults<Sleep>
 
     @State private var sheet: LogSheet?
+    @State private var nursing = NursingSession.shared
 
     private enum LogSheet: Identifiable {
         case feed, nursing, diaper, pump
@@ -189,6 +190,13 @@ private struct BabyDashboardView: View {
 
     private var unit: VolumeUnit { AppState.shared.volumeUnit }
 
+    /// Whether the nursing timer is running (or paused) for this baby. Siri can start
+    /// it while the app is closed, so Home shows it instead of leaving it hidden
+    /// behind the Nursing button.
+    private var nursingInProgress: Bool {
+        nursing.hasContent && nursing.babyID == baby.id
+    }
+
     /// Whether a reminder is currently armed, derived from synced state so it stays
     /// reactive off `@ObservedObject baby` + the feeds `@FetchRequest`. Also hides the
     /// card once a peer's Stop syncs in (acknowledged) or the window lapses.
@@ -208,6 +216,9 @@ private struct BabyDashboardView: View {
         ScrollView {
             VStack(spacing: 18) {
                 header
+                if nursingInProgress {
+                    nursingCard
+                }
                 if reminderIsArmed {
                     reminderCard
                 }
@@ -285,6 +296,47 @@ private struct BabyDashboardView: View {
 
     private var initial: String {
         String(baby.name.first.map(String.init) ?? "?").uppercased()
+    }
+
+    // MARK: Nursing in progress
+
+    /// Tapping opens the nursing timer, where the caregiver switches sides or saves.
+    private var nursingCard: some View {
+        Button {
+            sheet = .nursing
+        } label: {
+            HStack(spacing: 12) {
+                Label {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Nursing in progress")
+                            .font(.subheadline.weight(.semibold))
+                        Text(nursing.activeSide.map { "\($0.label) side" } ?? "Paused")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                } icon: {
+                    Image(systemName: "stopwatch.fill")
+                        .foregroundStyle(NewbornEvent.feed.tint)
+                }
+                Spacer()
+                Group {
+                    if let start = nursing.liveTotalStart {
+                        Text(timerInterval: start...Date.distantFuture, countsDown: false)
+                    } else {
+                        Text(TimeFormatting.mmss(nursing.totalSeconds))
+                    }
+                }
+                .font(.title2.weight(.semibold).monospacedDigit())
+                .multilineTextAlignment(.trailing)
+                .fixedSize()
+                .foregroundStyle(NewbornEvent.feed.tint)
+            }
+            .foregroundStyle(.primary)
+            .padding(16)
+            .background(NewbornEvent.feed.tint.opacity(0.10), in: .rect(cornerRadius: 22))
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens the nursing timer")
     }
 
     // MARK: Feed reminder countdown

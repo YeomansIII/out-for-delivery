@@ -350,6 +350,10 @@ final class PersistenceController {
         // Hidden Home-screen quick actions (`QuickAction` raws, comma-separated; nil =
         // show all). New attribute — promote the CloudKit schema Dev→Prod before release.
         let bHiddenQuickActions = attr("hiddenQuickActionsRaw", .stringAttributeType)
+        // Daily bottle-intake target range (canonical ml; 0 = not set). Drives the
+        // Home fill bar. New attributes — promote the CloudKit schema Dev→Prod before release.
+        let bDailyIntakeMin = attr("dailyIntakeTargetMin", .doubleAttributeType, optional: false, defaultValue: 0)
+        let bDailyIntakeMax = attr("dailyIntakeTargetMax", .doubleAttributeType, optional: false, defaultValue: 0)
 
         // Feed
         let fId = attr("id", .UUIDAttributeType)
@@ -456,6 +460,7 @@ final class PersistenceController {
                            bBottleVolPresets, bPumpVolPresets, bPumpDurPresets,
                            bDefaultBottleVol, bDefaultBottleContent, bDefaultFeedKind,
                            bHiddenQuickActions,
+                           bDailyIntakeMin, bDailyIntakeMax,
                            bFeeds, bDiapers, bPumps, bSleeps]
         feed.properties = [fId, fBabyID, fTimestamp, fKind, fVolume, fLeft, fRight, fNote, fBottleContent, fLoggedByID, fLoggedByName, fBaby]
         diaper.properties = [dId, dBabyID, dTimestamp, dKind, dColor, dConsistency, dNote, dLoggedByID, dLoggedByName, dBaby]

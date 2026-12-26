@@ -91,6 +91,57 @@ enum BabyPreferences {
     }
 }
 
+// MARK: - Daily intake target
+
+/// A caregiver-entered range for how much a baby drinks from bottles in a day, in
+/// canonical milliliters (e.g. the 16–24 oz a pediatrician gave). The app never
+/// suggests the numbers; it only compares today's logged bottle amounts with them.
+struct DailyIntakeTarget: Equatable {
+    let minML: Double
+    let maxML: Double
+
+    /// Totals within this many ml of a range edge count as on the edge, so an amount
+    /// converted from ounces does not miss the range by a rounding error.
+    static let toleranceML = 0.5
+
+    /// nil when no target is set (a stored 0) or the range is backwards.
+    init?(minML: Double, maxML: Double) {
+        guard minML > 0, maxML >= minML else { return nil }
+        self.minML = minML
+        self.maxML = maxML
+    }
+
+    enum Status: Equatable {
+        case below(shortML: Double)
+        case within
+        case above(overML: Double)
+    }
+
+    func status(totalML: Double) -> Status {
+        if totalML < minML - Self.toleranceML { return .below(shortML: minML - totalML) }
+        if totalML > maxML + Self.toleranceML { return .above(overML: totalML - maxML) }
+        return .within
+    }
+
+    /// The amount at the fill bar's right edge: a little past the top of the range, so
+    /// the range never sits flush against the end, or today's total if it is larger.
+    func scaleML(totalML: Double) -> Double {
+        max(maxML * 1.15, totalML)
+    }
+
+    /// The sum of every logged amount on `day`'s calendar day. Nursing feeds carry no
+    /// amount, so in practice this is the bottle intake.
+    static func totalML(
+        _ feeds: [(timestamp: Date, volume: Double?)],
+        on day: Date,
+        calendar: Calendar = .current
+    ) -> Double {
+        feeds
+            .filter { calendar.isDate($0.timestamp, inSameDayAs: day) }
+            .reduce(0) { $0 + ($1.volume ?? 0) }
+    }
+}
+
 // MARK: - Typed accessors on Baby
 
 extension Baby {
@@ -153,6 +204,15 @@ extension Baby {
             hiddenQuickActionsRaw = newValue.isEmpty
                 ? nil
                 : BabyPreferences.encode(actions: newValue)
+        }
+    }
+
+    /// The daily bottle-intake range shown as a fill bar on Home, or nil when none is set.
+    var dailyIntakeTarget: DailyIntakeTarget? {
+        get { DailyIntakeTarget(minML: dailyIntakeTargetMin, maxML: dailyIntakeTargetMax) }
+        set {
+            dailyIntakeTargetMin = newValue?.minML ?? 0
+            dailyIntakeTargetMax = newValue?.maxML ?? 0
         }
     }
 

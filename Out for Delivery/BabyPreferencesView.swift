@@ -29,8 +29,17 @@ struct BabyPreferencesView: View {
     @State private var pumpVolumesML: [Double]
     @State private var pumpDurations: [Int]
     @State private var hiddenQuickActions: Set<QuickAction>
+    @State private var intakeTargetOn: Bool
+    @State private var intakeMinML: Double
+    @State private var intakeMaxML: Double
 
     private var unit: VolumeUnit { appState.volumeUnit }
+
+    /// Step for the daily-target steppers: ½ oz, or 10 ml.
+    private var intakeStepML: Double { unit == .ounces ? unit.toMilliliters(0.5) : 10 }
+
+    /// Upper bound for the daily-target steppers (about 50 oz).
+    private static let intakeLimitML: Double = 1500
 
     /// Volume step in canonical ml, sized to the entry unit (5 ml, or ~½ oz) — matches
     /// the feed / pump editors.
@@ -46,12 +55,19 @@ struct BabyPreferencesView: View {
         _pumpVolumesML = State(initialValue: baby.pumpVolumePresetsML(unit: unit))
         _pumpDurations = State(initialValue: baby.pumpDurationPresets())
         _hiddenQuickActions = State(initialValue: baby.hiddenQuickActions)
+        // With no target yet, the steppers start from round numbers in the entry unit
+        // (16–24 oz, or 480–720 ml). They are only a starting point to edit.
+        let target = baby.dailyIntakeTarget
+        _intakeTargetOn = State(initialValue: target != nil)
+        _intakeMinML = State(initialValue: target?.minML ?? (unit == .ounces ? unit.toMilliliters(16) : 480))
+        _intakeMaxML = State(initialValue: target?.maxML ?? (unit == .ounces ? unit.toMilliliters(24) : 720))
     }
 
     var body: some View {
         NavigationStack {
             Form {
                 quickActionSection
+                dailyIntakeSection
                 bottleDefaultsSection
                 volumePresetSection(
                     "Bottle quick amounts",
@@ -117,6 +133,46 @@ struct BabyPreferencesView: View {
                 }
             }
         )
+    }
+
+    // MARK: - Daily intake target
+
+    /// The daily bottle-intake range behind the Home fill bar. The caregiver enters
+    /// the range their provider gave; the app does not propose one.
+    private var dailyIntakeSection: some View {
+        Section {
+            Toggle("Daily bottle target", isOn: $intakeTargetOn)
+
+            if intakeTargetOn {
+                Stepper(value: $intakeMinML, in: intakeStepML...Self.intakeLimitML, step: intakeStepML) {
+                    intakeRow("At least", intakeMinML)
+                }
+                .onChange(of: intakeMinML) { _, newMin in
+                    if intakeMaxML < newMin { intakeMaxML = newMin }
+                }
+
+                Stepper(value: $intakeMaxML, in: intakeStepML...Self.intakeLimitML, step: intakeStepML) {
+                    intakeRow("Up to", intakeMaxML)
+                }
+                .onChange(of: intakeMaxML) { _, newMax in
+                    if intakeMinML > newMax { intakeMinML = newMax }
+                }
+            }
+        } header: {
+            Text("Daily feeding target")
+        } footer: {
+            Text("Shows a fill bar on Home comparing today's bottle feeds with this range. Enter the amounts your pediatrician gave you. Nursing has no measured amount, so it does not count toward the total.")
+        }
+    }
+
+    private func intakeRow(_ title: String, _ ml: Double) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Text(unit.formatted(fromMilliliters: ml))
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+        }
     }
 
     // MARK: - Bottle defaults (stories 16.2, 16.3, 16.6)
@@ -233,6 +289,9 @@ struct BabyPreferencesView: View {
         baby.defaultFeedKind = defaultFeedKind
         baby.defaultBottleVolumeML = defaultBottleVolumeML > 0 ? defaultBottleVolumeML : nil
         baby.defaultBottleContent = defaultBottleContent
+        baby.dailyIntakeTarget = intakeTargetOn
+            ? DailyIntakeTarget(minML: intakeMinML, maxML: intakeMaxML)
+            : nil
 
         // Only persist a custom preset set when it differs from the current seed, so a
         // baby the caregiver never customized keeps re-deriving nice round numbers if

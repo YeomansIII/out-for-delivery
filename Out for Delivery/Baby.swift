@@ -72,6 +72,11 @@ final class Baby: NSManagedObject, Identifiable {
     /// Home-screen quick actions the caregiver hid (`QuickAction` raws), comma-separated.
     /// nil/empty means every action shows. Story 16.11.
     @NSManaged var hiddenQuickActionsRaw: String?
+    /// Low end of the daily bottle-intake target (canonical ml; 0 = no target).
+    /// Typed access is `Baby.dailyIntakeTarget` in BabyPreferences.swift.
+    @NSManaged var dailyIntakeTargetMin: Double
+    /// High end of the daily bottle-intake target (canonical ml; 0 = no target).
+    @NSManaged var dailyIntakeTargetMax: Double
 
     /// This baby's feeds. The Baby is its own CKShare root, so its feeds travel
     /// with it as children (cascade delete) when the baby is shared.

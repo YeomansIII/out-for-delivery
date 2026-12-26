@@ -6,7 +6,8 @@
 //  weeks, and — once there's enough history — when the next feed is likely.
 //
 //  Reading order is deliberate. The projection answers "what now?", the raster shows
-//  the shape of recent days, the by-hour charts explain *why* the projection says what
+//  the shape of recent days, "Day by day" shows how much the baby took each day, the
+//  by-hour charts explain *why* the projection says what
 //  it says, and the takeaways say it in words for anyone who doesn't want to read a
 //  chart at 3 AM.
 //
@@ -23,12 +24,24 @@ struct FeedInsightsView: View {
     @FetchRequest private var feeds: FetchedResults<Feed>
     @FetchRequest private var sleeps: FetchedResults<Sleep>
 
+    /// Which figure the "Day by day" chart shows. nil until the caregiver picks one.
+    @State private var chosenDailyMetric: DailyMetric?
+    /// The day tapped on the "Day by day" chart. nil shows today.
+    @State private var selectedDay: Date?
+
+    private var unit: VolumeUnit { AppState.shared.volumeUnit }
+
+    /// The fetched feeds flattened for the pure models.
+    private var feedPoints: [FeedPoint] {
+        feeds.map {
+            FeedPoint(date: $0.timestamp, kind: $0.feedKind, volume: $0.volume, minutes: $0.nursingMinutes)
+        }
+    }
+
     /// Recomputed when the fetch changes. Cheap (~110 gaps), but the charts redraw
     /// often, so the model is built once per body pass rather than per mark.
     private var insights: FeedInsights {
-        FeedInsights(feeds: feeds.map {
-            FeedPoint(date: $0.timestamp, kind: $0.feedKind, volume: $0.volume, minutes: $0.nursingMinutes)
-        })
+        FeedInsights(feeds: feedPoints)
     }
 
     init(baby: Baby) {
@@ -56,6 +69,7 @@ struct FeedInsightsView: View {
                     VStack(alignment: .leading, spacing: 28) {
                         projectionCard
                         rasterSection
+                        dailySection
                         intervalByHourSection
                         densitySection
                         takeawaysSection
@@ -225,6 +239,117 @@ struct FeedInsightsView: View {
             : "Feeds over sleep, night shaded. Tap to zoom in and pan back through history."
     }
 
+    // MARK: - Day by day
+
+    /// Days on the chart, today included.
+    private static let chartDays = 14
+
+    /// The chart's 14 days plus the day before them, so the summary can compare the
+    /// last 7 finished days with the 7 before those. Oldest first; today is last.
+    private var dailyTotals: [DayFeedTotal] {
+        DailyFeedTotals.build(feedPoints, days: Self.chartDays + 1)
+    }
+
+    @ViewBuilder
+    private var dailySection: some View {
+        let bars = dailyTotals.suffix(Self.chartDays).map(FeedTotalBar.init(day:))
+        let metrics = DailyMetric.available(in: bars)
+        let metric = chosenDailyMetric.flatMap { metrics.contains($0) ? $0 : nil } ?? metrics[0]
+        let target = metric == .amount ? baby.dailyIntakeTarget : nil
+
+        section("Day by day", subtitle: FeedTotalsText.subtitle(
+            metric, hasTarget: target != nil, weekly: false, nursingMarks: true)) {
+            VStack(alignment: .leading, spacing: 12) {
+                if metrics.count > 1 {
+                    Picker("Show", selection: Binding(
+                        get: { metric },
+                        set: { chosenDailyMetric = $0 }
+                    )) {
+                        ForEach(metrics) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                }
+                FeedTotalsChart(
+                    bars: bars,
+                    metric: metric,
+                    target: target,
+                    unit: unit,
+                    showsNursingMarks: true,
+                    layout: .fixed,
+                    selection: $selectedDay
+                )
+                .frame(height: 190)
+
+                if let bar = bars.bar(containing: selectedDay) ?? bars.last {
+                    FeedTotalsCallout(bar: bar, unit: unit)
+                }
+
+                NavigationLink {
+                    FeedHistoryView(baby: baby, metric: metric)
+                } label: {
+                    HStack {
+                        Label("See all history", systemImage: "calendar")
+                            .font(.subheadline.weight(.medium))
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .padding(12)
+                    .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    /// Plain sentences comparing the last 7 finished days with the 7 before. Bottle
+    /// amounts when there are any, otherwise the number of feeds.
+    private var dailyTakeaways: [String] {
+        let all = dailyTotals
+        guard all.count == Self.chartDays + 1 else { return [] }
+        let previousWeek = all[0..<7]
+        let lastWeek = all[7..<14]
+        var lines: [String] = []
+
+        if lastWeek.contains(where: { $0.amountML > 0 }),
+           let average = DailyFeedTotals.average(lastWeek, of: \.amountML) {
+            var line = "Bottles averaged \(unit.formatted(fromMilliliters: average.mean)) a day \(weekSpan(average.days))"
+            if let before = DailyFeedTotals.average(previousWeek, of: \.amountML), before.mean > 0 {
+                line += comparison(average.mean, before.mean, beforeText: unit.formatted(fromMilliliters: before.mean))
+            }
+            lines.append(line + ".")
+
+            if let target = baby.dailyIntakeTarget {
+                let logged = lastWeek.filter(\.hasFeeds)
+                let within = logged.filter { target.status(totalML: $0.amountML) == .within }.count
+                lines.append("Within the daily target on \(within) of \(logged.count) logged days.")
+            }
+        } else if let average = DailyFeedTotals.average(lastWeek, of: { Double($0.feedCount) }) {
+            let count = { (n: Double) in n.formatted(.number.precision(.fractionLength(0...1))) }
+            var line = "Averaged \(count(average.mean)) feeds a day \(weekSpan(average.days))"
+            if let before = DailyFeedTotals.average(previousWeek, of: { Double($0.feedCount) }) {
+                line += comparison(average.mean, before.mean, beforeText: count(before.mean))
+            }
+            lines.append(line + ".")
+        }
+        return lines
+    }
+
+    private func weekSpan(_ days: Int) -> String {
+        days == 7 ? "over the last 7 days" : "over the \(days) logged days of the last week"
+    }
+
+    /// ", up from …", ", down from …", or ", about the same as …" (within 5%).
+    private func comparison(_ now: Double, _ before: Double, beforeText: String) -> String {
+        guard before > 0 else { return "" }
+        let change = (now - before) / before
+        if abs(change) < 0.05 { return ", about the same as the week before (\(beforeText))" }
+        return change > 0
+            ? ", up from \(beforeText) the week before"
+            : ", down from \(beforeText) the week before"
+    }
+
     // MARK: - Interval by hour
 
     private var hourly: [HourStats] { insights.hourlyStats().filter(\.isConfident) }
@@ -295,6 +420,10 @@ struct FeedInsightsView: View {
 
     /// Two or three plain sentences. For most people at 3 AM this is the whole feature.
     private var takeaways: [String] {
+        hourlyTakeaways + dailyTakeaways
+    }
+
+    private var hourlyTakeaways: [String] {
         guard hourly.count >= 4 else { return [] }
         var lines: [String] = []
 

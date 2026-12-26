@@ -224,6 +224,7 @@ private struct BabyDashboardView: View {
                 }
                 feedTurnCard
                 recentSection
+                intakeCard
                 totalsCard
                 quickLogSection
             }
@@ -502,6 +503,64 @@ private struct BabyDashboardView: View {
         pumps.first?.totalVolume.map { unit.formatted(fromMilliliters: $0) }
     }
 
+    // MARK: Daily intake
+
+    /// Today's bottle intake against the baby's daily target range, as a fill bar.
+    /// Shows only once a target is set (Preferences → Daily feeding target) and while
+    /// Feed is a visible quick action. Informational only: it never alerts.
+    @ViewBuilder
+    private var intakeCard: some View {
+        if baby.visibleQuickActions.contains(.feed), let target = baby.dailyIntakeTarget {
+            let total = DailyIntakeTarget.totalML(
+                feeds.map { (timestamp: $0.timestamp, volume: $0.volume) }, on: Date())
+            let status = target.status(totalML: total)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline) {
+                    Label {
+                        Text("Bottle intake today")
+                            .font(.subheadline.weight(.semibold))
+                    } icon: {
+                        Image(systemName: "drop.fill")
+                            .foregroundStyle(NewbornEvent.feed.tint)
+                    }
+                    Spacer()
+                    Text(unit.formatted(fromMilliliters: total))
+                        .font(.title3.weight(.semibold).monospacedDigit())
+                }
+                IntakeBar(totalML: total, target: target, tint: NewbornEvent.feed.tint)
+                    .frame(height: 14)
+                HStack {
+                    Text("Target \(intakeRangeText(target))")
+                    Spacer()
+                    Text(intakeStatusText(status))
+                }
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+            }
+            .padding(16)
+            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Bottle intake today")
+            .accessibilityValue("\(unit.formatted(fromMilliliters: total)), target \(intakeRangeText(target)), \(intakeStatusText(status))")
+        }
+    }
+
+    /// e.g. "16.0–24.0 oz", or a single amount when both ends are equal.
+    private func intakeRangeText(_ target: DailyIntakeTarget) -> String {
+        if abs(target.maxML - target.minML) < DailyIntakeTarget.toleranceML {
+            return unit.formatted(fromMilliliters: target.minML)
+        }
+        return "\(unit.inputString(fromMilliliters: target.minML))–\(unit.formatted(fromMilliliters: target.maxML))"
+    }
+
+    private func intakeStatusText(_ status: DailyIntakeTarget.Status) -> String {
+        switch status {
+        case .below(let short): return "\(unit.formatted(fromMilliliters: short)) below range"
+        case .within: return "Within range"
+        case .above(let over): return "\(unit.formatted(fromMilliliters: over)) above range"
+        }
+    }
+
     // MARK: Daily totals
 
     /// One figure in the totals strip.
@@ -705,6 +764,48 @@ private struct BabyDashboardView: View {
             .font(.caption.weight(.bold))
             .foregroundStyle(.secondary)
             .padding(.leading, 2)
+    }
+}
+
+// MARK: - Intake fill bar
+
+/// A horizontal bar that fills with today's intake. The target range is a tinted band
+/// with a tick at each end, and the bar runs a little past the top of the range so a
+/// total above it still shows as extra fill.
+private struct IntakeBar: View {
+    let totalML: Double
+    let target: DailyIntakeTarget
+    let tint: Color
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = geo.size.width
+            let height = geo.size.height
+            let scale = target.scaleML(totalML: totalML)
+            let x = { (ml: Double) -> CGFloat in width * CGFloat(min(max(ml / scale, 0), 1)) }
+            let bandStart = x(target.minML)
+            let bandEnd = x(target.maxML)
+
+            ZStack(alignment: .leading) {
+                Rectangle()
+                    .fill(Color(.tertiarySystemFill))
+                Rectangle()
+                    .fill(tint.opacity(0.25))
+                    .frame(width: max(bandEnd - bandStart, 2))
+                    .offset(x: bandStart)
+                Capsule()
+                    .fill(tint)
+                    .frame(width: totalML > 0 ? max(x(totalML), height) : 0)
+                ForEach([bandStart, bandEnd], id: \.self) { edge in
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.35))
+                        .frame(width: 2)
+                        .offset(x: min(edge, width - 2))
+                }
+            }
+            .clipShape(.capsule)
+        }
+        .animation(.easeOut(duration: 0.3), value: totalML)
     }
 }
 

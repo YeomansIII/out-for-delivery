@@ -16,9 +16,9 @@ import SwiftUI
 import CoreData
 
 /// The newborn-mode tabs surfaced in the Liquid Glass bottom bar (design frames
-/// 01/07). Growth is a stub until Epic 12; Family stays in the More menu for now.
+/// 01/07). Growth returns with Epic 12; Family stays in the More menu for now.
 private enum NewbornTab: Hashable {
-    case home, timeline, insights, growth
+    case home, schedule, timeline, insights
 }
 
 struct NewbornModeView: View {
@@ -65,9 +65,15 @@ struct NewbornModeView: View {
             TabView(selection: $selectedTab) {
                 Tab("Home", systemImage: "house", value: NewbornTab.home) {
                     NavigationStack {
-                        BabyDashboardView(baby: baby)
+                        BabyDashboardView(baby: baby) { selectedTab = .schedule }
                             .navigationTitle(baby.name)
                             .navigationBarTitleDisplayMode(.inline)
+                            .toolbar { toolbarContent }
+                    }
+                }
+                Tab("Schedule", systemImage: "calendar.day.timeline.left", value: NewbornTab.schedule) {
+                    NavigationStack {
+                        ScheduleView(baby: baby)
                             .toolbar { toolbarContent }
                     }
                 }
@@ -80,12 +86,6 @@ struct NewbornModeView: View {
                 Tab("Insights", systemImage: "chart.dots.scatter", value: NewbornTab.insights) {
                     NavigationStack {
                         FeedInsightsView(baby: baby)
-                            .toolbar { toolbarContent }
-                    }
-                }
-                Tab("Growth", systemImage: "chart.line.uptrend.xyaxis", value: NewbornTab.growth) {
-                    NavigationStack {
-                        GrowthPlaceholderView()
                             .toolbar { toolbarContent }
                     }
                 }
@@ -134,22 +134,6 @@ struct NewbornModeView: View {
     }
 }
 
-// MARK: - Growth tab (stub)
-
-/// Placeholder for the Growth tab until Epic 12 (weight / length / head, trend chart)
-/// lands. Keeps the bottom bar matching the design while the feature is built.
-private struct GrowthPlaceholderView: View {
-    var body: some View {
-        ContentUnavailableView {
-            Label("Growth tracking", systemImage: "chart.xyaxis.line")
-        } description: {
-            Text("Weight, length, and head measurements are coming soon.")
-        }
-        .navigationTitle("Growth")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
 // MARK: - Dashboard for one baby
 
 private struct BabyDashboardView: View {
@@ -159,15 +143,18 @@ private struct BabyDashboardView: View {
     @FetchRequest private var pumps: FetchedResults<Pump>
     @FetchRequest private var sleeps: FetchedResults<Sleep>
 
+    private let openSchedule: () -> Void
+
     @State private var sheet: LogSheet?
     @State private var nursing = NursingSession.shared
 
     private enum LogSheet: Identifiable {
-        case feed, nursing, diaper, pump
+        case feed, nursing, diaper, pump, wakeTime
         var id: Self { self }
     }
 
-    init(baby: Baby) {
+    init(baby: Baby, openSchedule: @escaping () -> Void) {
+        self.openSchedule = openSchedule
         _baby = ObservedObject(wrappedValue: baby)
         let id = baby.id
         let newestFirst = [NSSortDescriptor(key: "timestamp", ascending: false)]
@@ -216,6 +203,7 @@ private struct BabyDashboardView: View {
         ScrollView {
             VStack(spacing: 18) {
                 header
+                scheduleCard
                 if nursingInProgress {
                     nursingCard
                 }
@@ -250,6 +238,8 @@ private struct BabyDashboardView: View {
                 }
             case .nursing:
                 NursingTimerView(baby: baby)
+            case .wakeTime:
+                ScheduleEditView(baby: baby, schedule: currentSchedule, target: .wake)
             case .diaper:
                 EditDiaperView(creating: .wet) { draft in
                     DiaperService.shared.addDiaper(
@@ -299,6 +289,23 @@ private struct BabyDashboardView: View {
 
     private var initial: String {
         String(baby.name.first.map(String.init) ?? "?").uppercased()
+    }
+
+    // MARK: Schedule
+
+    /// What comes next in the baby's day. Informational only: it never alerts.
+    @ViewBuilder
+    private var scheduleCard: some View {
+        if baby.showsSchedule {
+            TimelineView(.everyMinute) { _ in
+                ScheduleNextCard(baby: baby, schedule: currentSchedule, onOpen: openSchedule,
+                                 onEditWake: { sheet = .wakeTime })
+            }
+        }
+    }
+
+    private var currentSchedule: BabySchedule {
+        BabySchedule(baby: baby, sleeps: sleeps, feeds: feeds, at: Date())
     }
 
     // MARK: Nursing in progress
@@ -609,9 +616,12 @@ private struct BabyDashboardView: View {
                 let segEnd = min(sleep.endDate ?? now, endOfDay)
                 return total + max(0, segEnd.timeIntervalSince(segStart))
             }
-            cells.append(TotalCell(id: "slept",
-                                   value: sleptToday > 0 ? TimeFormatting.elapsedShort(sleptToday) : "0m",
-                                   label: "slept"))
+            // With the schedule on, unlogged naps are assumed, so "0m" would be wrong.
+            if sleptToday > 0 || !baby.showsSchedule {
+                cells.append(TotalCell(id: "slept",
+                                       value: sleptToday > 0 ? TimeFormatting.elapsedShort(sleptToday) : "0m",
+                                       label: "slept"))
+            }
         }
 
         return cells
@@ -679,49 +689,12 @@ private struct BabyDashboardView: View {
                             }
                         }
                         if visible.contains(.sleep) {
-                            sleepToggle
+                            SleepToggleButton(babyID: baby.id, openSleep: currentSleep)
                         }
                     }
                 }
             }
         }
-    }
-
-    /// The one-tap Sleep/Awake toggle (a full-width, stateful control distinct from the
-    /// "log an event" buttons above). Reads "Sleep" while awake and "Awake" — with a
-    /// live "asleep for" readout — while a session is open. One tap logs instantly.
-    private var sleepToggle: some View {
-        let asleep = currentSleep
-        return Button {
-            if asleep != nil {
-                SleepService.shared.endSleep(for: baby.id)
-            } else {
-                SleepService.shared.startSleep(for: baby.id)
-            }
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: asleep != nil ? "sun.max.fill" : "moon.zzz.fill")
-                    .font(.title2)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(asleep != nil ? "Awake" : "Sleep")
-                        .font(.headline)
-                    if let asleep {
-                        TimelineView(.periodic(from: .now, by: 1)) { context in
-                            Text("Asleep for \(TimeFormatting.elapsedShort(context.date.timeIntervalSince(asleep.startDate)))")
-                                .font(.caption)
-                                .opacity(0.9)
-                        }
-                    }
-                }
-                Spacer()
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 12)
-            .padding(.horizontal, 16)
-        }
-        .buttonStyle(.glassProminent)
-        .tint(NewbornEvent.sleep.tint)
-        .accessibilityHint(asleep != nil ? "Logs that the baby woke up" : "Logs that the baby fell asleep")
     }
 
     /// One quick-log button. Nursing opens the live timer (story 8.1); the rest open a

@@ -271,6 +271,30 @@ Every baby settles into typical volumes, durations, and content, and a caregiver
 
 16.11. ✅ As a caregiver, I want to hide the event types I don't use (e.g. Pump when I never pump, Nursing when I bottle-feed only, or Sleep and Diaper when I don't track them), so that the Home screen carries only my routine. *(`QuickAction` in `NewbornStyle`; hidden set stored on `Baby.hiddenQuickActionsRaw` and toggled in `BabyPreferencesView` → **Show on Home**. Hiding a type drops its quick-log button, its Recent tile, and its daily-totals column together; the Feed tile/total survive while either Feed or Nursing shows, since both log the same record. Display-only: existing records stay, and Timeline → Add past still logs every type. An empty section — Log, Recent, or totals — is removed rather than left blank.)*
 
+## Epic 17 — Daily Schedule — *Built*
+
+Projects the rest of a baby's day (naps, feeds, bedtime, dream feed) from what has been logged, and re-plans whenever something changes. Informational only: it never alerts, and the feed-on-demand reminder stays the app's only alarm.
+
+> **Implementation note (2026-12-22):** `ScheduleEngine.project` is a pure function of a `ScheduleDayLog`, the time, and a `ScheduleConfig`. `ScheduleDayLog` sorts raw sleeps into last night, naps, and tonight, and finds the morning wake. `ScheduleConfig` holds every age-dependent number, so a two-nap day is a different config. The default values are one caregiver's routine for a 6-month-old, not medical guidance. Naps carry a minimum and an ideal time awake instead of one fixed value, which lets the last nap move earlier to hold bedtime; it is skipped when no slot fits. `BabySchedule` connects a baby's records to the engine, and `ScheduleNextCard`, `ScheduleView`, and `ScheduleEditView` are the screens. `ScheduleDayLog.assumingPlan` fills in the naps and bedtime nobody logged; they exist only in the plan and are never saved as sleep records. `Baby.scheduleSettingsRaw` and `Baby.scheduleDayRaw` are new attributes, so promote the CloudKit schema Dev→Prod before release.
+
+17.1. ✅ As a caregiver, I want the rest of today's naps, feeds, and bedtime projected from what I have logged, so that I know what comes next.
+
+17.2. ✅ As a caregiver, I want the plan to adjust when a nap is short, late, or skipped, and to tell me why it changed, so that I can trust it. *(`ScheduleProjection.adjustments`, worded by `BabySchedule.reason`.)*
+
+17.3. ✅ As a caregiver, I want to know how late a running nap can go before it costs the last nap, so that I can decide whether to wake the baby. *(`ScheduleEngine.napChoice`.)*
+
+17.4. ✅ As a caregiver, I want a suggested dream feed amount based on the daily target I set, so that a light day can be made up. *(This is the one amount the app proposes, a deliberate exception to 8.24. It is shown only when a target is set and every feed today has an amount.)*
+
+17.5. ✅ As a caregiver, I want a feed during the night's sleep to leave the baby asleep until I tap Awake, so that a dream feed or 5 AM feed does not end the night. *(`NightFeed`, applied in `SleepService.wakeForFeed`. Covers sleeps that start from 6:15 PM on and feeds before 6:00 AM. Daytime feeds still end a sleep.)*
+
+17.6. ✅ As a caregiver, I want a "Next up" card on Home and a Schedule tab in place of the Growth stub, so that the plan is one glance away.
+
+17.7. ✅ As a caregiver, I want to change the nap count, day-sleep cap, and bedtime for each baby, so that the plan keeps up as they grow. *(In Preferences. The schedule is on by default from about 4 to 12 months.)*
+
+17.8. ✅ As a caregiver who logs feeds but not sleep, I want naps and bedtime assumed to go to plan, so that the schedule works without extra logging. *(The first feed from 6:00 AM sets the wake time. A feed 30 minutes or more into an assumed nap ends it; an earlier one moves the nap later. Logged sleeps always win.)*
+
+17.9. ✅ As a caregiver, I want to correct only the nap or wake time that did not go to plan, so that the rest of the day adjusts to match. *("Not asleep yet" and "Already awake" while an assumed nap runs, or tap the nap or wake time in the Schedule tab. A nap whose times are corrected is saved as a normal sleep record.)*
+
 ---
 
 ## Proposed (placeholders — no agreed stories yet)

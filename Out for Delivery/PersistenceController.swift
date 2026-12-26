@@ -354,6 +354,10 @@ final class PersistenceController {
         // Home fill bar. New attributes — promote the CloudKit schema Dev→Prod before release.
         let bDailyIntakeMin = attr("dailyIntakeTargetMin", .doubleAttributeType, optional: false, defaultValue: 0)
         let bDailyIntakeMax = attr("dailyIntakeTargetMax", .doubleAttributeType, optional: false, defaultValue: 0)
+        // Daily schedule (Epic 17): settings and today's facts, as JSON. New attributes —
+        // promote the CloudKit schema Dev→Prod before release.
+        let bScheduleSettings = attr("scheduleSettingsRaw", .stringAttributeType)
+        let bScheduleDay = attr("scheduleDayRaw", .stringAttributeType)
 
         // Feed
         let fId = attr("id", .UUIDAttributeType)
@@ -460,7 +464,7 @@ final class PersistenceController {
                            bBottleVolPresets, bPumpVolPresets, bPumpDurPresets,
                            bDefaultBottleVol, bDefaultBottleContent, bDefaultFeedKind,
                            bHiddenQuickActions,
-                           bDailyIntakeMin, bDailyIntakeMax,
+                           bDailyIntakeMin, bDailyIntakeMax, bScheduleSettings, bScheduleDay,
                            bFeeds, bDiapers, bPumps, bSleeps]
         feed.properties = [fId, fBabyID, fTimestamp, fKind, fVolume, fLeft, fRight, fNote, fBottleContent, fLoggedByID, fLoggedByName, fBaby]
         diaper.properties = [dId, dBabyID, dTimestamp, dKind, dColor, dConsistency, dNote, dLoggedByID, dLoggedByName, dBaby]

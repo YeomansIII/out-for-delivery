@@ -94,6 +94,22 @@ struct SleepWakeTests {
         #expect(ended?.endDate == start.addingTimeInterval(3600))
     }
 
+    @Test("A dream feed leaves the baby asleep, and a daytime feed still ends the sleep")
+    func nightFeedLeavesTheSleepOpen() {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = .gmt
+        let (service, babyID) = makeService()
+        // `now` is noon UTC, so this sleep starts at 7:30 PM the evening before.
+        service.startSleep(for: babyID, at: now.addingTimeInterval(-16.5 * 3600))
+
+        service.wakeForFeed(babyID, at: now.addingTimeInterval(-14 * 3600), calendar: utc)
+        #expect(service.isAsleep(for: babyID))
+
+        let morningFeed = now.addingTimeInterval(-5 * 3600)
+        service.wakeForFeed(babyID, at: morningFeed, calendar: utc)
+        #expect(service.lastSleep(for: babyID)?.endDate == morningFeed)
+    }
+
     @Test("A sleep left open for days is closed by the next feed rather than running on")
     func staleOpenSleepIsClosed() {
         let (service, babyID) = makeService()

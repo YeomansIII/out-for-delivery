@@ -124,6 +124,19 @@ final class SleepService {
         return endSleep(for: babyID, at: date)
     }
 
+    /// Applies a logged feed to an open sleep. A daytime feed means the baby woke, so it
+    /// ends the sleep (see `wake`). A feed during the night's sleep leaves the baby
+    /// asleep until a caregiver taps Awake, because a dream feed or an early-morning
+    /// feed is followed by more sleep (see `NightFeed`).
+    @discardableResult
+    func wakeForFeed(_ babyID: UUID, at date: Date, calendar: Calendar = .current) -> Sleep? {
+        guard let open = currentSleep(for: babyID) else { return nil }
+        let config = baby(with: babyID)?.scheduleSettings.config ?? .sixMonthsThreeNaps
+        guard !NightFeed.keepsSleeping(sleepStart: open.startDate, feedTime: date, config: config, calendar: calendar)
+        else { return nil }
+        return wake(babyID, at: date)
+    }
+
     // MARK: - Mutations
 
     /// Creates and saves a sleep session (used for backfilling a past sleep). A nil

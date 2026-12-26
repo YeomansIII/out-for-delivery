@@ -32,6 +32,8 @@ struct BabyPreferencesView: View {
     @State private var intakeTargetOn: Bool
     @State private var intakeMinML: Double
     @State private var intakeMaxML: Double
+    @State private var showsSchedule: Bool
+    @State private var schedule: ScheduleSettings
 
     private var unit: VolumeUnit { appState.volumeUnit }
 
@@ -58,6 +60,8 @@ struct BabyPreferencesView: View {
         // With no target yet, the steppers start from round numbers in the entry unit
         // (16–24 oz, or 480–720 ml). They are only a starting point to edit.
         let target = baby.dailyIntakeTarget
+        _showsSchedule = State(initialValue: baby.showsSchedule)
+        _schedule = State(initialValue: baby.scheduleSettings)
         _intakeTargetOn = State(initialValue: target != nil)
         _intakeMinML = State(initialValue: target?.minML ?? (unit == .ounces ? unit.toMilliliters(16) : 480))
         _intakeMaxML = State(initialValue: target?.maxML ?? (unit == .ounces ? unit.toMilliliters(24) : 720))
@@ -67,6 +71,7 @@ struct BabyPreferencesView: View {
         NavigationStack {
             Form {
                 quickActionSection
+                scheduleSection
                 dailyIntakeSection
                 bottleDefaultsSection
                 volumePresetSection(
@@ -133,6 +138,41 @@ struct BabyPreferencesView: View {
                 }
             }
         )
+    }
+
+    // MARK: - Daily schedule (story 17.7)
+
+    private var scheduleSection: some View {
+        Section {
+            Toggle("Plan the day", isOn: $showsSchedule)
+            if showsSchedule {
+                Picker("Naps a day", selection: $schedule.napCount) {
+                    Text("3").tag(3)
+                    Text("2").tag(2)
+                }
+                Stepper(value: $schedule.daySleepCapMinutes, in: 90...270, step: 15) {
+                    scheduleRow("Day sleep limit",
+                                TimeFormatting.elapsedShort(TimeInterval(schedule.daySleepCapMinutes * 60)))
+                }
+                Stepper(value: $schedule.bedtime, in: ScheduleConfig.clock(18)...ScheduleConfig.clock(21), step: 15) {
+                    scheduleRow("Latest bedtime",
+                                TimeFormatting.clock(ScheduleClock(day: Date(), calendar: .current).date(atMinute: schedule.bedtime)))
+                }
+                Toggle("Dream feed", isOn: $schedule.dreamFeedEnabled)
+            }
+        } header: {
+            Text("Daily schedule")
+        } footer: {
+            Text("Shows likely nap, feed, and bed times from the feeds you log. Naps you don’t log are assumed to go to plan. The starting numbers suit a baby around 6 months old. Adjust them to your routine and your pediatrician’s advice.")
+        }
+    }
+
+    private func scheduleRow(_ title: String, _ value: String) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Text(value).foregroundStyle(.secondary).monospacedDigit()
+        }
     }
 
     // MARK: - Daily intake target
@@ -289,6 +329,9 @@ struct BabyPreferencesView: View {
         baby.defaultFeedKind = defaultFeedKind
         baby.defaultBottleVolumeML = defaultBottleVolumeML > 0 ? defaultBottleVolumeML : nil
         baby.defaultBottleContent = defaultBottleContent
+        // Leave the choice unset until it is made, so the schedule can still follow age.
+        if showsSchedule != baby.showsSchedule { schedule.isOn = showsSchedule }
+        if schedule != baby.scheduleSettings { baby.scheduleSettings = schedule }
         baby.dailyIntakeTarget = intakeTargetOn
             ? DailyIntakeTarget(minML: intakeMinML, maxML: intakeMaxML)
             : nil

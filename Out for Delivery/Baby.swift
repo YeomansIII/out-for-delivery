@@ -77,6 +77,10 @@ final class Baby: NSManagedObject, Identifiable {
     @NSManaged var dailyIntakeTargetMin: Double
     /// High end of the daily bottle-intake target (canonical ml; 0 = no target).
     @NSManaged var dailyIntakeTargetMax: Double
+    /// Daily-schedule settings (`ScheduleSettings` as JSON; nil = defaults). Epic 17.
+    @NSManaged var scheduleSettingsRaw: String?
+    /// Today's facts for the schedule (`ScheduleDayState` as JSON). Epic 17.
+    @NSManaged var scheduleDayRaw: String?
 
     /// This baby's feeds. The Baby is its own CKShare root, so its feeds travel
     /// with it as children (cascade delete) when the baby is shared.

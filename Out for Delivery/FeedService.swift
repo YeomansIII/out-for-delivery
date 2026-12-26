@@ -111,8 +111,9 @@ final class FeedService {
         // falls inside it, the feed *is* the wake-up — close the sleep at the feed's own
         // time rather than leaving a session running underneath it. Note this covers the
         // nursing timer too: it saves with the session's start time, so the sleep ends
-        // when nursing began, not when the timer was stopped.
-        SleepService.shared.wake(babyID, at: timestamp)
+        // when nursing began, not when the timer was stopped. Night feeds are the
+        // exception: the baby stays asleep until a caregiver taps Awake.
+        SleepService.shared.wakeForFeed(babyID, at: timestamp)
         rescheduleReminder(for: babyID)
         return feed
     }

@@ -11,6 +11,8 @@
 //  the adaptive reminder without actually waiting two weeks.
 //
 //  Run with:  -SeedSampleFeeds        seed ~14 days of feeds for the active baby
+//             -SeedSampleSchedule X   seed one day for the schedule (see seedSchedule); pair
+//                                     it with -ScheduleNow HH:mm to fix the time shown
 //             -ResetSampleData        delete the sample baby and its feeds first
 //
 //  The generated pattern deliberately mirrors real newborn behavior: evening cluster
@@ -30,10 +32,13 @@ enum DebugSampleData {
     @MainActor
     static func seedIfRequested() {
         let arguments = ProcessInfo.processInfo.arguments
-        guard arguments.contains("-SeedSampleFeeds") || arguments.contains("-ResetSampleData") else { return }
+        let scheduleDay = UserDefaults.standard.string(forKey: "SeedSampleSchedule")
+        guard arguments.contains("-SeedSampleFeeds") || arguments.contains("-ResetSampleData")
+                || scheduleDay != nil else { return }
 
         let context = PersistenceController.shared.viewContext
         if arguments.contains("-ResetSampleData") { reset(in: context) }
+        if let scheduleDay { seedSchedule(scheduleDay, in: context) }
         guard arguments.contains("-SeedSampleFeeds") else { return }
 
         let baby = existingSampleBaby(in: context) ?? makeSampleBaby(in: context)
@@ -64,6 +69,61 @@ enum DebugSampleData {
         }
         try? context.save()
 
+        AppState.shared.mode = .newborn
+        AppState.shared.activeBabyID = baby.id
+    }
+
+    // MARK: - Schedule days
+
+    /// Today for a 6-month-old: `shortNap`, `napRunning`, `evening`, or nothing but
+    /// feeds, as on a day when nobody logged sleep (`feedsOnly`, `feedsOnlyNight`).
+    private static func seedSchedule(_ name: String, in context: NSManagedObjectContext) {
+        let ounces = VolumeUnit.ounces
+        AppState.shared.volumeUnit = ounces
+        let baby = existingSampleBaby(in: context) ?? makeSampleBaby(in: context)
+        baby.birthDate = Date().addingTimeInterval(-184 * 86_400)
+        baby.defaultBottleVolumeML = ounces.toMilliliters(5)
+        baby.dailyIntakeTarget = DailyIntakeTarget(minML: ounces.toMilliliters(24), maxML: ounces.toMilliliters(30))
+
+        let clock = ScheduleClock(day: Date(), calendar: .current)
+        func at(_ hour: Int, _ minute: Int = 0) -> Date { clock.date(atMinute: ScheduleConfig.clock(hour, minute)) }
+
+        var sleeps: [(Date, Date?)] = []
+        var feeds: [(Date, Double)] = []
+        switch name {
+        case "shortNap":
+            sleeps = [(at(-5), at(6)), (at(8, 15), at(9))]
+            feeds = [(at(6, 6), 5.7)]
+        case "napRunning":
+            sleeps = [(at(-5), at(7)), (at(10), at(11, 15)), (at(13, 50), nil)]
+            feeds = [(at(7), 5), (at(11, 15), 4.5)]
+        case "evening":
+            sleeps = [(at(-5), at(6)), (at(8, 15), at(9)), (at(11, 30), at(13)), (at(15, 30), at(16, 15)), (at(18, 45), nil)]
+            feeds = [(at(6, 6), 5.7), (at(9, 39), 3.7), (at(13, 8), 4.7), (at(16, 37), 3.5), (at(18, 15), 2.5)]
+        case "feedsOnlyNight":
+            feeds = [(at(7, 10), 5), (at(10, 30), 4.5), (at(14, 15), 4), (at(18, 30), 4.5)]
+        default:
+            feeds = [(at(7, 10), 5), (at(10, 30), 4.5)]
+        }
+        for (start, end) in sleeps {
+            let sleep = Sleep(context: context)
+            sleep.id = UUID()
+            sleep.babyID = baby.id
+            sleep.baby = baby
+            sleep.startDate = start
+            sleep.endDate = end
+        }
+        for (time, amount) in feeds {
+            let feed = Feed(context: context)
+            feed.id = UUID()
+            feed.babyID = baby.id
+            feed.baby = baby
+            feed.timestamp = time
+            feed.feedKind = .bottle
+            feed.bottle = .formula
+            feed.volume = ounces.toMilliliters(amount)
+        }
+        try? context.save()
         AppState.shared.mode = .newborn
         AppState.shared.activeBabyID = baby.id
     }

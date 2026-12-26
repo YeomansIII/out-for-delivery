@@ -34,7 +34,7 @@ stay in solid, legible cards with monospaced digits. See `CLAUDE.md` › Convent
 | 03 | Nursing timer — running | ✅ | `NursingTimerView.swift`, `NursingSession.swift` | Live tap-a-side timer (8.1), live per-side count-up (8.5) via `Text(timerInterval:)`, and start/switch/pause haptics (8.4) via `.sensoryFeedback`. Manual minutes-per-side steppers in `EditFeedView` remain the after-the-fact path (8.2). Stop & save commits one breast feed (rounded minutes per side). |
 | 04 | Log diaper | ✅ | `EditDiaperView.swift` | Wet/Dirty/Both, stool color swatches + consistency (dirty only), time, note. |
 | 05 | Log pump | ✅ | `EditPumpView.swift` | Per-side **or** combined total entry, derived total readout, time, note. Duration is entered manually (minutes) **or** timed live with the inline "Time it" count-up (story 9.2), which fills the minutes field on stop. |
-| 06 | Growth — add measurement | ⛔ | `NewbornModeView.swift` (`GrowthPlaceholderView`) | Epic 12 (weight/length/head, trend chart). Not built — the Growth tab is a "coming soon" stub for now. |
+| 06 | Growth — add measurement | ⛔ | — | Epic 12 (weight/length/head, trend chart). Not built. The Schedule tab (Epic 17) took the place of the Growth stub. |
 | 07 | Timeline — unified, with attribution | ✅ | `TimelineView.swift` (`BabyTimelineView`), `NewbornModeView.swift` (bottom nav) | Cross-type merged list (feeds+diapers+pumps), grouped by day (Today / Yesterday / date), newest first, with per-entry attribution. Filter chips (All / Feeds / Diapers / Pumps) in Liquid Glass; tap a row to edit and swipe to delete via the existing editors/services; an "Add past" + menu logs any type. Reached via the bottom nav (below). |
 | 08 | Dashboard B — feed-clock hero | ⛔ | — | Alternative layout (a large "since last feed" ring). Not adopted; frame 01's layout is the shipped one. |
 | 09 | Dashboard — warm light mode | ✅ (implicitly) | `NewbornModeView.swift` | Not a separate screen — light mode falls out of using system materials + semantic tints instead of hard-coded colors. |
@@ -60,7 +60,7 @@ pump = pink; icon per type) and `DiaperColor.swatch`. Change accent colors/icons
 
 **Bottom navigation** (design frames 01/07): newborn mode is a native iOS 26 `TabView`
 (the floating Liquid Glass bar) in `NewbornModeView`, with tabs **Home** (the dashboard),
-**Timeline** (`BabyTimelineView`), and **Growth** (a stub until Epic 12). Each tab has its
+**Timeline** (`BabyTimelineView`), **Schedule** (Epic 17), and **Insights**. Each tab has its
 own `NavigationStack`; the baby picker + "More" menu (mode switch, Family, manage babies)
 is the shared top toolbar on every tab. The design's 4th tab, **Family**, is deferred — it
 stays in the More menu (`Sheet.family`) for now, shared with labor mode. Quick-log lives on

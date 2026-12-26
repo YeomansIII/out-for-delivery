@@ -233,7 +233,8 @@ struct BabyTimelineView: View {
                     bottle: draft.bottle,
                     leftMinutes: draft.leftMinutes,
                     rightMinutes: draft.rightMinutes,
-                    note: draft.note
+                    note: draft.note,
+                    caregiver: draft.caregiver
                 )
             }
         case .editFeed(let feed):
@@ -246,7 +247,8 @@ struct BabyTimelineView: View {
                     bottle: draft.bottle,
                     leftMinutes: draft.leftMinutes,
                     rightMinutes: draft.rightMinutes,
-                    note: draft.note
+                    note: draft.note,
+                    caregiver: draft.caregiver
                 )
             }
         case .createDiaper:

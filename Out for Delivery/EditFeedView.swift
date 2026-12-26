@@ -34,6 +34,9 @@ struct EditFeedView: View {
         var leftMinutes: Int?
         var rightMinutes: Int?
         var note: String?
+        /// Who did the feed, when it should be set or changed. nil keeps the default
+        /// attribution (the current user on create, unchanged on edit).
+        var caregiver: FeedCaregiver? = nil
     }
 
     /// The two feed modes the sheet offers. `FeedKind.unspecified` is legacy-only
@@ -67,6 +70,17 @@ struct EditFeedView: View {
     @State private var volumeText: String
     @FocusState private var volumeFieldFocused: Bool
 
+    /// The people who can be picked as "Fed by": the baby's feeding rotation, plus a
+    /// feed's existing caregiver who has since left the share. Empty when solo.
+    private let caregivers: [FeedCaregiver]
+    /// The picker shows only for a shared baby (two or more people in the rotation).
+    private let showsCaregiverPicker: Bool
+    /// The caregiver the sheet opened with. On edit, the feed is re-attributed only
+    /// when the selection moves away from this.
+    private let initialCaregiverID: String?
+    private let isCreating: Bool
+    @State private var caregiverID: String?
+
     private var unit: VolumeUnit { appState.volumeUnit }
 
     /// Create a new feed of `kind`, defaulting to now. A bottle feed pre-fills the
@@ -75,6 +89,14 @@ struct EditFeedView: View {
         self.navTitle = "Log Feed"
         self.baby = baby
         self.onSave = onSave
+        self.isCreating = true
+        let members = baby.map(FeedRotation.members(for:)) ?? []
+        self.caregivers = members
+        self.showsCaregiverPicker = members.count >= 2
+        // Default to the person holding the phone.
+        let me = members.first(where: FeedRotation.isCurrentUser)?.id ?? members.first?.id
+        self.initialCaregiverID = me
+        _caregiverID = State(initialValue: me)
         _timestamp = State(initialValue: Date())
         _mode = State(initialValue: kind == .breast ? .nursing : .bottle)
         let initialVolume = baby?.defaultBottleVolumeML ?? 0
@@ -91,6 +113,18 @@ struct EditFeedView: View {
         self.navTitle = "Edit Feed"
         self.baby = baby ?? feed.baby
         self.onSave = onSave
+        self.isCreating = false
+        var members = (baby ?? feed.baby).map(FeedRotation.members(for:)) ?? []
+        self.showsCaregiverPicker = members.count >= 2
+        let current = FeedRotation.member(for: FeedRotation.Entry(feed: feed), in: members)
+        // Keep a caregiver who has left the share selectable, so the picker shows the truth.
+        if current == nil, let id = feed.loggedByID {
+            members.append(FeedCaregiver(id: id, name: feed.loggedByName?.nonEmpty ?? "Former caregiver"))
+        }
+        self.caregivers = members
+        let selected = current?.id ?? feed.loggedByID
+        self.initialCaregiverID = selected
+        _caregiverID = State(initialValue: selected)
         _timestamp = State(initialValue: feed.timestamp)
         _mode = State(initialValue: feed.feedKind == .breast ? .nursing : .bottle)
         let initialVolume = feed.volume ?? 0
@@ -131,6 +165,22 @@ struct EditFeedView: View {
                         in: ...Date(),
                         displayedComponents: [.date, .hourAndMinute]
                     )
+                }
+
+                if showsCaregiverPicker {
+                    Section {
+                        Picker("Fed by", selection: $caregiverID) {
+                            if initialCaregiverID == nil {
+                                Text("Not recorded").tag(String?.none)
+                            }
+                            ForEach(caregivers) { caregiver in
+                                Text(FeedRotation.isCurrentUser(caregiver) ? "\(caregiver.name) (you)" : caregiver.name)
+                                    .tag(Optional(caregiver.id))
+                            }
+                        }
+                    } footer: {
+                        Text("Change this when you log a feed for someone else. The next turn to feed follows who fed last.")
+                    }
                 }
 
                 Section("Note") {
@@ -341,10 +391,19 @@ struct EditFeedView: View {
         .background(.bar)
     }
 
-    /// Quiet "Logging by NAME" line; nil for solo users (no name resolved).
+    /// Quiet "Logging by NAME" line; nil for solo users (no name resolved), and hidden
+    /// when the "Fed by" picker already shows who the feed is for.
     private var attribution: String? {
-        guard let name = CurrentUserIdentity.shared.currentLoggedByName, !name.isEmpty else { return nil }
+        guard !showsCaregiverPicker,
+              let name = CurrentUserIdentity.shared.currentLoggedByName, !name.isEmpty else { return nil }
         return "Logging by \(name)"
+    }
+
+    /// The picked caregiver to write on save: always on create, and on edit only
+    /// when the caregiver changed.
+    private var draftCaregiver: FeedCaregiver? {
+        guard showsCaregiverPicker, isCreating || caregiverID != initialCaregiverID else { return nil }
+        return caregivers.first { $0.id == caregiverID }
     }
 
     private func makeDraft() -> Draft {
@@ -357,7 +416,8 @@ struct EditFeedView: View {
                 bottle: bottle,
                 leftMinutes: nil,
                 rightMinutes: nil,
-                note: note
+                note: note,
+                caregiver: draftCaregiver
             )
         case .nursing:
             return Draft(
@@ -367,7 +427,8 @@ struct EditFeedView: View {
                 bottle: nil,
                 leftMinutes: leftMinutes > 0 ? leftMinutes : nil,
                 rightMinutes: rightMinutes > 0 ? rightMinutes : nil,
-                note: note
+                note: note,
+                caregiver: draftCaregiver
             )
         }
     }

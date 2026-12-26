@@ -24,12 +24,27 @@ struct FamilyView: View {
 
     /// The record whose share controls are presented, if any.
     @State private var target: ShareTarget?
+    /// "Your name" as typed. Saved on Return, Done, or when the sheet closes. Starts
+    /// with only a chosen name, so closing the sheet never pins the iCloud name.
+    @State private var name = CurrentUserIdentity.shared.customName ?? ""
 
     private var activeBabies: [Baby] { allBabies.filter { !$0.isArchived } }
 
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    // Placeholder: the iCloud name in use when no name is chosen.
+                    TextField(CurrentUserIdentity.shared.currentLoggedByName ?? "Your name", text: $name)
+                        .textContentType(.givenName)
+                        .submitLabel(.done)
+                        .onSubmit(saveName)
+                } header: {
+                    Text("Your name")
+                } footer: {
+                    Text("The people you share with see this name on the entries you log and for whose turn it is to feed.")
+                }
+
                 Section {
                     overviewRow(
                         title: "Contraction history",
@@ -62,7 +77,10 @@ struct FamilyView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    Button("Done") {
+                        saveName()
+                        dismiss()
+                    }
                 }
             }
             .sheet(item: $target) { target in
@@ -70,6 +88,12 @@ struct FamilyView: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .onDisappear(perform: saveName)
+    }
+
+    /// Saves the typed name. An empty name goes back to the iCloud name.
+    private func saveName() {
+        CurrentUserIdentity.shared.setDisplayName(name)
     }
 
     private func overviewRow(title: String, objectID: NSManagedObjectID, systemImage: String) -> some View {

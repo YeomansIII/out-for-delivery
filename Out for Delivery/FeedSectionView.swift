@@ -92,7 +92,8 @@ struct FeedSectionView: View {
                         bottle: draft.bottle,
                         leftMinutes: draft.leftMinutes,
                         rightMinutes: draft.rightMinutes,
-                        note: draft.note
+                        note: draft.note,
+                        caregiver: draft.caregiver
                     )
                 }
             case .edit(let feed):
@@ -105,7 +106,8 @@ struct FeedSectionView: View {
                         bottle: draft.bottle,
                         leftMinutes: draft.leftMinutes,
                         rightMinutes: draft.rightMinutes,
-                        note: draft.note
+                        note: draft.note,
+                        caregiver: draft.caregiver
                     )
                 }
             }

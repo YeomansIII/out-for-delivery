@@ -92,6 +92,8 @@ This is the priority alerting feature for newborn mode. Rather than a fixed cloc
 
 8.27. As a caregiver, I want an optional "time since last feed" clock on the Lock Screen and in the Dynamic Island that never alerts, so that I can see how long it has been without arming an alarm. *(Built. Opt-in per baby and device-local (`FeedClockActivityManager`, `FeedClockActivityAttributes`, `FeedClockLiveActivity`). It is a separate ActivityKit activity because the AlarmKit countdown activity cannot exist without an alarm. It hides while this device has an armed reminder alarm for the baby, because the alarm's activity shows the same clock.)*
 
+8.28. As a caregiver who shares a baby, I want the app and the Lock Screen to show whose turn it is to feed next, and I want to change who did a feed, so that we take turns fairly even when one of us logs on the other's phone. *(Built. Round robin over everyone who accepted the baby's share (`FeedRotation`): the next turn goes to the member whose last feed is the oldest, and a member who has not fed yet goes first. It shows on Home, in the feed clock (8.27), and in the reminder alarm's countdown. The feed editor has a "Fed by" picker that rewrites the feed's `loggedByID` / `loggedByName`. A solo baby shows no turn. Informational only; it never alerts. No schema change.)*
+
 ### Feeding plan & targets — *Deferred (post-initial)*
 
 > **Deferred (2026-06-25):** Provider-prescribed feeding *schedules* and *volume targets* are pushed back past the initial newborn release. The resetting feed-on-demand reminder above covers the core "don't go too long without a feed" need; fixed clock schedules and age-based volume targets are a later enhancement. Stories retained below for when this is brought back into scope.

@@ -32,7 +32,12 @@ struct Out_for_DeliveryApp: App {
 
         // Resolve the current iCloud identity once so contractions and feeds can be
         // stamped with "who logged it" (attribution is informational, never required).
-        Task { await CurrentUserIdentity.shared.warmUp() }
+        // Then refresh the Lock Screen once more, so its "next turn" label can say
+        // "Your turn" (the first launch pass can run before the identity resolves).
+        Task {
+            await CurrentUserIdentity.shared.warmUp()
+            await FeedReminderManager.shared.rescheduleAllEnabled()
+        }
 
         #if DEBUG
         // No-ops unless -SeedSampleFeeds / -ResetSampleData is passed (see DebugSampleData).

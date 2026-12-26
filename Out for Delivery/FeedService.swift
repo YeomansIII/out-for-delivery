@@ -88,7 +88,8 @@ final class FeedService {
         bottle: BottleContent? = nil,
         leftMinutes: Int? = nil,
         rightMinutes: Int? = nil,
-        note: String? = nil
+        note: String? = nil,
+        caregiver: FeedCaregiver? = nil
     ) -> Feed {
         let feed = Feed(context: context)
         feed.id = UUID()
@@ -104,6 +105,7 @@ final class FeedService {
         // the baby when shared. babyID stays set for the per-baby fetch predicate.
         feed.baby = baby(with: babyID)
         CurrentUserIdentity.shared.stamp(feed)
+        if let caregiver { assign(caregiver, to: feed) }
         try? context.save()
         // A baby that's feeding isn't asleep. If a sleep session is open and this feed
         // falls inside it, the feed *is* the wake-up — close the sleep at the feed's own
@@ -117,7 +119,8 @@ final class FeedService {
 
     /// Edits a logged feed's time, kind, and per-kind detail: bottle `volume`
     /// (ml, canonical) and breast nursing minutes per side. Pass `nil` for fields
-    /// that don't apply to the chosen kind.
+    /// that don't apply to the chosen kind. A non-nil `caregiver` changes who did the
+    /// feed (for a feed logged on another person's phone); nil keeps it.
     func update(
         _ feed: Feed,
         timestamp: Date,
@@ -126,7 +129,8 @@ final class FeedService {
         bottle: BottleContent?,
         leftMinutes: Int?,
         rightMinutes: Int?,
-        note: String?
+        note: String?,
+        caregiver: FeedCaregiver? = nil
     ) {
         feed.timestamp = timestamp
         feed.feedKind = kind
@@ -135,8 +139,16 @@ final class FeedService {
         feed.leftMinutes = leftMinutes
         feed.rightMinutes = rightMinutes
         feed.note = note?.nonEmpty
+        if let caregiver { assign(caregiver, to: feed) }
         try? context.save()
+        // The reschedule also refreshes the Live Activities, which show whose turn is next.
         rescheduleReminder(for: feed.babyID)
+    }
+
+    /// Records who did a feed. The feeding rotation counts the feed for this person.
+    private func assign(_ caregiver: FeedCaregiver, to feed: Feed) {
+        feed.loggedByID = caregiver.id
+        feed.loggedByName = caregiver.name
     }
 
     func delete(_ feed: Feed) {

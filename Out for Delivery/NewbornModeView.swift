@@ -222,6 +222,7 @@ private struct BabyDashboardView: View {
                 if reminderIsArmed {
                     reminderCard
                 }
+                feedTurnCard
                 recentSection
                 totalsCard
                 quickLogSection
@@ -242,7 +243,8 @@ private struct BabyDashboardView: View {
                         bottle: draft.bottle,
                         leftMinutes: draft.leftMinutes,
                         rightMinutes: draft.rightMinutes,
-                        note: draft.note
+                        note: draft.note,
+                        caregiver: draft.caregiver
                     )
                 }
             case .nursing:
@@ -389,6 +391,45 @@ private struct BabyDashboardView: View {
         let s = total % 60
         if h > 0 { return String(format: "%d:%02d:%02d", h, m, s) }
         return String(format: "%d:%02d", m, s)
+    }
+
+    // MARK: Feeding turn
+
+    /// Whose turn it is to feed next, for a shared baby (see FeedRotation). Shows only
+    /// while feeds are a visible quick action. Informational only: it never alerts.
+    @ViewBuilder
+    private var feedTurnCard: some View {
+        let visible = baby.visibleQuickActions
+        if visible.contains(.feed) || visible.contains(.nursing),
+           let next = FeedRotation.nextCaregiver(for: baby, feeds: Array(feeds)) {
+            HStack(spacing: 12) {
+                Image(systemName: "person.2.fill")
+                    .font(.subheadline)
+                    .frame(width: 30, height: 30)
+                    .background(NewbornEvent.feed.tint.opacity(0.18), in: .rect(cornerRadius: 9))
+                    .foregroundStyle(NewbornEvent.feed.tint)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("\(FeedRotation.turnLabel(for: next)) to feed next")
+                        .font(.subheadline.weight(.semibold))
+                    if let lastFedBy {
+                        Text("\(lastFedBy) fed last")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(14)
+            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 18))
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    /// Who did the latest feed, as "You" or their name. nil when it is not recorded.
+    private var lastFedBy: String? {
+        guard let feed = feeds.first else { return nil }
+        if let id = feed.loggedByID, id == CurrentUserIdentity.shared.currentLoggedByID { return "You" }
+        return feed.loggedByName?.nonEmpty
     }
 
     // MARK: Recent tiles

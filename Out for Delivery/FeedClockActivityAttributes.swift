@@ -21,11 +21,15 @@ public nonisolated struct FeedClockActivityAttributes: ActivityAttributes {
         public var lastFeedDate: Date
         /// The latest feed's kind, e.g. "Bottle".
         public var lastFeedLabel: String
+        /// Whose turn it is to feed next, e.g. "Your turn" or "Sam's turn". nil for a
+        /// solo baby (no rotation).
+        public var nextTurn: String?
 
-        public init(babyName: String, lastFeedDate: Date, lastFeedLabel: String) {
+        public init(babyName: String, lastFeedDate: Date, lastFeedLabel: String, nextTurn: String? = nil) {
             self.babyName = babyName
             self.lastFeedDate = lastFeedDate
             self.lastFeedLabel = lastFeedLabel
+            self.nextTurn = nextTurn
         }
     }
 

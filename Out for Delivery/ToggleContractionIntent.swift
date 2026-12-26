@@ -61,10 +61,14 @@ public struct FeedReminderMetadata: AlarmMetadata {
     public let lastFeedDate: Date?
     /// The reminder interval ("Remind after") in seconds.
     public let interval: TimeInterval
+    /// Whose turn it is to feed next at schedule time, e.g. "Your turn" or "Sam's
+    /// turn". nil for a solo baby (no rotation).
+    public let nextTurn: String?
 
-    public init(lastFeedDate: Date? = nil, interval: TimeInterval = 0) {
+    public init(lastFeedDate: Date? = nil, interval: TimeInterval = 0, nextTurn: String? = nil) {
         self.lastFeedDate = lastFeedDate
         self.interval = interval
+        self.nextTurn = nextTurn
     }
 
     /// Compact interval label, e.g. "3 hr" or "2.5 hr". Empty when unset.

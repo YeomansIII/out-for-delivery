@@ -69,6 +69,13 @@ struct FeedReminderAlarmWidget: Widget {
                 Text(timerInterval: Date()...countdown.fireDate, countsDown: true)
                     .font(.system(.headline, design: .rounded).monospacedDigit())
                 secondaryLine(metadata: attributes.metadata)
+                if let turn = attributes.metadata?.nextTurn {
+                    HStack(spacing: 3) {
+                        Image(systemName: "person.2.fill")
+                        Text("\(turn) next")
+                    }
+                    .font(.caption2.weight(.semibold))
+                }
             }
         case .paused:
             Text(attributes.presentation.paused?.title ?? "Paused")

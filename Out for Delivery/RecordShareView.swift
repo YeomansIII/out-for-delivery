@@ -174,10 +174,13 @@ struct RecordShareView: View {
         currentShare = share
         isOwner = SharingManager.shared.isOwner(ofObjectID: target.objectID)
 
-        let caregivers = (share?.participants ?? [])
-            .filter { $0.acceptanceStatus != .removed }
-            .map(Self.caregiver(from:))
-            .sorted { ($0.isOwner ? 0 : 1, $0.name) < ($1.isOwner ? 0 : 1, $1.name) }
+        var caregivers: [Caregiver] = []
+        if let share {
+            caregivers = share.participants
+                .filter { $0.acceptanceStatus != .removed }
+                .map { Self.caregiver(from: $0, in: share) }
+        }
+        caregivers.sort { ($0.isOwner ? 0 : 1, $0.name) < ($1.isOwner ? 0 : 1, $1.name) }
 
         if let previousCount, caregivers.count > previousCount { celebrate += 1 }
         previousCount = caregivers.count
@@ -202,8 +205,9 @@ struct Caregiver: Identifiable, Equatable {
 extension RecordShareView {
     // MARK: - Participant mapping
 
-    static func caregiver(from participant: CKShare.Participant) -> Caregiver {
-        let name = displayName(participant)
+    static func caregiver(from participant: CKShare.Participant, in share: CKShare) -> Caregiver {
+        // Prefers a name the caregiver chose for themselves over the iCloud name.
+        let name = CurrentUserIdentity.shared.displayName(for: participant, in: share)
         let isOwner = participant.role == .owner
         return Caregiver(
             id: participantID(participant, fallback: name),
@@ -216,7 +220,9 @@ extension RecordShareView {
         )
     }
 
-    private static func displayName(_ participant: CKShare.Participant) -> String {
+    /// The iCloud name for a participant. The fallback when no chosen name is known
+    /// (see CurrentUserIdentity.displayName(for:in:)).
+    static func displayName(_ participant: CKShare.Participant) -> String {
         if let components = participant.userIdentity.nameComponents {
             let formatted = PersonNameComponentsFormatter.localizedString(from: components, style: .default)
             if !formatted.isEmpty { return formatted }

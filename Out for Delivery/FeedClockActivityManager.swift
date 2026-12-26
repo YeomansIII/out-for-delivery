@@ -85,7 +85,8 @@ final class FeedClockActivityManager {
             wanted[baby.id] = .init(
                 babyName: baby.name.isEmpty ? "Baby" : baby.name,
                 lastFeedDate: last.timestamp,
-                lastFeedLabel: last.feedKind.label)
+                lastFeedLabel: last.feedKind.label,
+                nextTurn: FeedRotation.nextCaregiver(for: baby).map(FeedRotation.turnLabel(for:)))
         }
 
         // Keep the newest visible activity per wanted baby. End everything else

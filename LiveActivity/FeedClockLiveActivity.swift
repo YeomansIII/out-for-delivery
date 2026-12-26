@@ -26,6 +26,7 @@ struct FeedClockLiveActivity: Widget {
                     Text(context.state.lastFeedDate, style: .timer)
                         .font(.system(.headline, design: .rounded).monospacedDigit())
                     lastFeedLine(state: context.state)
+                    nextTurnLine(state: context.state)
                 }
                 Spacer(minLength: 0)
             }
@@ -48,6 +49,7 @@ struct FeedClockLiveActivity: Widget {
                         Text(context.state.lastFeedDate, style: .timer)
                             .font(.system(.headline, design: .rounded).monospacedDigit())
                         lastFeedLine(state: context.state)
+                        nextTurnLine(state: context.state)
                     }
                 }
             } compactLeading: {
@@ -73,5 +75,17 @@ struct FeedClockLiveActivity: Widget {
         }
         .font(.caption2)
         .foregroundStyle(.secondary)
+    }
+
+    /// Whose turn it is to feed next, e.g. "Sam's turn next". Nothing for a solo baby.
+    @ViewBuilder
+    private func nextTurnLine(state: FeedClockActivityAttributes.ContentState) -> some View {
+        if let turn = state.nextTurn {
+            HStack(spacing: 3) {
+                Image(systemName: "person.2.fill")
+                Text("\(turn) next")
+            }
+            .font(.caption2.weight(.semibold))
+        }
     }
 }

@@ -215,11 +215,16 @@ final class FeedReminderManager {
         // backfill seeds a legacy id whose alarm is gone after a reinstall, or an
         // alarm fired and was removed. Trusting the store alone would suppress real
         // scheduling and leave no alarm armed while the in-app countdown still shows.
+        // The alarm's Live Activity also shows whose turn is next. That label is baked
+        // into the alarm's metadata, so a turn change alone (an edited "Fed by", or a
+        // caregiver joining the share) replaces the alarm too.
+        let turn = FeedRotation.nextCaregiver(for: baby).map(FeedRotation.turnLabel(for:))
         let liveIDs = (try? manager.alarms)?.map(\.id) ?? []
         if let existing = alarmStore.alarmID(for: babyID),
            liveIDs.contains(existing),
            let armed = alarmStore.fireDate(for: babyID),
-           abs(armed.timeIntervalSince(fireDate)) < 1 {
+           abs(armed.timeIntervalSince(fireDate)) < 1,
+           alarmStore.turn(for: babyID) == turn {
             Logger.reminder.info("Reschedule \(babyID, privacy: .public): KEEP live alarm firing at \(fireDate, privacy: .public)")
             reconcileOrphans()
             return
@@ -230,8 +235,8 @@ final class FeedReminderManager {
 
         let id = UUID()
         do {
-            _ = try await manager.schedule(id: id, configuration: configuration(for: baby, preAlert: remaining, lastFeed: last))
-            alarmStore.setArmed(babyID: babyID, alarmID: id, fireDate: fireDate)
+            _ = try await manager.schedule(id: id, configuration: configuration(for: baby, preAlert: remaining, lastFeed: last, turn: turn))
+            alarmStore.setArmed(babyID: babyID, alarmID: id, fireDate: fireDate, turn: turn)
             Logger.reminder.info("Reschedule \(babyID, privacy: .public): ARMED firing at \(fireDate, privacy: .public) (in \(Int(remaining), privacy: .public)s)")
         } catch {
             alarmStore.clear(babyID: babyID)
@@ -324,7 +329,7 @@ final class FeedReminderManager {
 
     // MARK: - Configuration
 
-    private func configuration(for baby: Baby, preAlert: TimeInterval, lastFeed: Date?) -> AlarmManager.AlarmConfiguration<FeedReminderMetadata> {
+    private func configuration(for baby: Baby, preAlert: TimeInterval, lastFeed: Date?, turn: String?) -> AlarmManager.AlarmConfiguration<FeedReminderMetadata> {
         let name = baby.name.isEmpty ? "your baby" : baby.name
 
         // The system always provides the Stop button; we add a Snooze (repeat) that
@@ -346,7 +351,7 @@ final class FeedReminderManager {
 
         let attributes = AlarmAttributes(
             presentation: presentation,
-            metadata: FeedReminderMetadata(lastFeedDate: lastFeed, interval: baby.feedReminderInterval),
+            metadata: FeedReminderMetadata(lastFeedDate: lastFeed, interval: baby.feedReminderInterval, nextTurn: turn),
             tintColor: Color.accentColor
         )
 

@@ -295,6 +295,22 @@ Projects the rest of a baby's day (naps, feeds, bedtime, dream feed) from what h
 
 17.9. ✅ As a caregiver, I want to correct only the nap or wake time that did not go to plan, so that the rest of the day adjusts to match. *("Not asleep yet" and "Already awake" while an assumed nap runs, or tap the nap or wake time in the Schedule tab. A nap whose times are corrected is saved as a normal sleep record.)*
 
+## Epic 18 — Solid Foods — *Built*
+
+Logs solid-food meals and keeps a history of the foods and common allergens a baby has been offered. A meal is separate from a milk feed: it never changes the time since the last feed, the feed reminder, the feeding turn, the schedule, or the daily bottle amount. It records what the caregiver saw. It never suggests a food, never alerts, and never says that a food caused a reaction.
+
+> **Implementation note (2026-12-26):** `SolidMeal` is a new entity and a child of the baby's share, so promote the CloudKit schema Dev→Prod before release. A meal's foods are stored as JSON in `foodsRaw`, each with its own allergens. `FoodHistory` and `AllergenHistory` (`SolidFoods.swift`) are derived from the meals and never stored. Siri logging and CSV import are not built.
+
+18.1. ✅ As a caregiver, I want to log a meal of one or more foods, by typing them or tapping foods we have had before, so that logging is quick. *(`EditSolidMealView`.)*
+
+18.2. ✅ As a caregiver, I want to pick a happy, neutral, or sad face for a meal and record any reaction I saw, so that I remember what they like and can tell our pediatrician. *(Both apply to the whole meal. A reaction can be added later by editing the meal.)*
+
+18.3. ✅ As a caregiver, I want to see every food offered, with the first date, the number of times, and any reactions, so that I know what is new. *(`SolidsListView` → **Foods**. Every logged meal counts, whichever face was picked, because a disliked food may still have been eaten.)*
+
+18.4. ✅ As a caregiver, I want to see which of the nine common allergens the baby has been offered, so that I can answer that question without going through the log. *(**Allergens**. They are first guessed from the food's name by `Allergen.suggested`, and the caregiver can correct them for each food.)*
+
+18.5. ✅ As a caregiver, I want solids on Home and in the Timeline like every other event, and I want to hide them from Home for a baby who has not started. *(`QuickAction.solids`.)*
+
 ---
 
 ## Proposed (placeholders — no agreed stories yet)

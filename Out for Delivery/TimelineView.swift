@@ -3,7 +3,7 @@
 //  Out for Delivery
 //
 //  The unified, cross-type timeline for one baby (Epic 11.3–11.5, 11.7; design
-//  frame 07). Merges feeds, diapers, and pumps into one day-grouped, newest-first
+//  frame 07). Merges feeds, solids, diapers, pumps, and sleep into one day-grouped, newest-first
 //  list with type-filter chips, per-entry caregiver attribution, tap-to-edit, and
 //  swipe-to-delete. An "Add past" menu logs a past event of any type. Reached from
 //  the newborn-mode bottom tab bar.
@@ -22,6 +22,7 @@ struct BabyTimelineView: View {
     @FetchRequest private var diapers: FetchedResults<Diaper>
     @FetchRequest private var pumps: FetchedResults<Pump>
     @FetchRequest private var sleeps: FetchedResults<Sleep>
+    @FetchRequest private var meals: FetchedResults<SolidMeal>
 
     @State private var filter: TimelineFilter = .all
     @State private var sheet: TimelineSheet?
@@ -34,6 +35,7 @@ struct BabyTimelineView: View {
         _feeds = FetchRequest(sortDescriptors: newestFirst, predicate: predicate)
         _diapers = FetchRequest(sortDescriptors: newestFirst, predicate: predicate)
         _pumps = FetchRequest(sortDescriptors: newestFirst, predicate: predicate)
+        _meals = FetchRequest(sortDescriptors: newestFirst, predicate: predicate)
         // Sleep positions on the timeline by when it began (it has no `timestamp`).
         _sleeps = FetchRequest(
             sortDescriptors: [NSSortDescriptor(key: "startDate", ascending: false)],
@@ -53,6 +55,9 @@ struct BabyTimelineView: View {
                 Menu {
                     Button { sheet = .createFeed } label: {
                         Label("Feed", systemImage: NewbornEvent.feed.symbolName)
+                    }
+                    Button { sheet = .createSolids } label: {
+                        Label("Solids", systemImage: NewbornEvent.solids.symbolName)
                     }
                     Button { sheet = .createDiaper } label: {
                         Label("Diaper", systemImage: NewbornEvent.diaper.symbolName)
@@ -133,6 +138,7 @@ struct BabyTimelineView: View {
         switch filter {
         case .all: title = "No events logged"
         case .feeds: title = "No feeds logged"
+        case .solids: title = "No solids logged"
         case .diapers: title = "No diapers logged"
         case .pumps: title = "No pumps logged"
         case .sleeps: title = "No sleep logged"
@@ -146,11 +152,12 @@ struct BabyTimelineView: View {
 
     // MARK: - Merge / filter / group
 
-    /// All visible events for the active filter, newest first. The three fetches are
+    /// All visible events for the active filter, newest first. The fetches are
     /// each pre-sorted; a merged sort keeps the interleaving simple and the volumes small.
     private var items: [TimelineItem] {
         var result: [TimelineItem] = []
         if filter.includes(.feed) { result += feeds.map(TimelineItem.feed) }
+        if filter.includes(.solids) { result += meals.map(TimelineItem.solids) }
         if filter.includes(.diaper) { result += diapers.map(TimelineItem.diaper) }
         if filter.includes(.pump) { result += pumps.map(TimelineItem.pump) }
         if filter.includes(.sleep) { result += sleeps.map(TimelineItem.sleep) }
@@ -203,6 +210,7 @@ struct BabyTimelineView: View {
     private func editSheet(for item: TimelineItem) -> TimelineSheet {
         switch item {
         case .feed(let feed): return .editFeed(feed)
+        case .solids(let meal): return .editSolids(meal)
         case .diaper(let diaper): return .editDiaper(diaper)
         case .pump(let pump): return .editPump(pump)
         case .sleep(let sleep): return .editSleep(sleep)
@@ -212,6 +220,7 @@ struct BabyTimelineView: View {
     private func delete(_ item: TimelineItem) {
         switch item {
         case .feed(let feed): FeedService.shared.delete(feed)
+        case .solids(let meal): SolidMealService.shared.delete(meal)
         case .diaper(let diaper): DiaperService.shared.delete(diaper)
         case .pump(let pump): PumpService.shared.delete(pump)
         case .sleep(let sleep): SleepService.shared.delete(sleep)
@@ -251,6 +260,10 @@ struct BabyTimelineView: View {
                     caregiver: draft.caregiver
                 )
             }
+        case .createSolids:
+            EditSolidMealView(creatingFor: baby) { SolidMealService.shared.addMeal(for: baby.id, $0) }
+        case .editSolids(let meal):
+            EditSolidMealView(editing: meal) { SolidMealService.shared.update(meal, $0) }
         case .createDiaper:
             EditDiaperView(creating: .wet) { draft in
                 DiaperService.shared.addDiaper(
@@ -324,7 +337,7 @@ struct BabyTimelineView: View {
 /// The timeline's type filter. `All` is the default; each other case maps to one
 /// `NewbornEvent` and is tinted with that event's color.
 enum TimelineFilter: CaseIterable, Identifiable {
-    case all, feeds, diapers, pumps, sleeps
+    case all, feeds, solids, diapers, pumps, sleeps
 
     var id: Self { self }
 
@@ -332,6 +345,7 @@ enum TimelineFilter: CaseIterable, Identifiable {
         switch self {
         case .all: return "All"
         case .feeds: return "Feeds"
+        case .solids: return "Solids"
         case .diapers: return "Diapers"
         case .pumps: return "Pumps"
         case .sleeps: return "Sleep"
@@ -342,6 +356,7 @@ enum TimelineFilter: CaseIterable, Identifiable {
         switch self {
         case .all: return nil
         case .feeds: return .feed
+        case .solids: return .solids
         case .diapers: return .diaper
         case .pumps: return .pump
         case .sleeps: return .sleep
@@ -358,12 +373,13 @@ enum TimelineFilter: CaseIterable, Identifiable {
 
 // MARK: - Unified item
 
-/// A single timeline entry wrapping one of the three managed objects. It carries the
+/// A single timeline entry wrapping one managed object. It carries the
 /// live object (the editors and services need it) and computes display values lazily,
 /// so edits stay in sync with the shared view context. Not Sendable (wraps an
 /// NSManagedObject) — built and read only on the main actor.
 enum TimelineItem: Identifiable {
     case feed(Feed)
+    case solids(SolidMeal)
     case diaper(Diaper)
     case pump(Pump)
     case sleep(Sleep)
@@ -373,6 +389,7 @@ enum TimelineItem: Identifiable {
     var id: String {
         switch self {
         case .feed(let feed): return "feed-\(feed.id.uuidString)"
+        case .solids(let meal): return "solids-\(meal.id.uuidString)"
         case .diaper(let diaper): return "diaper-\(diaper.id.uuidString)"
         case .pump(let pump): return "pump-\(pump.id.uuidString)"
         case .sleep(let sleep): return "sleep-\(sleep.id.uuidString)"
@@ -383,6 +400,7 @@ enum TimelineItem: Identifiable {
     var timestamp: Date {
         switch self {
         case .feed(let feed): return feed.timestamp
+        case .solids(let meal): return meal.timestamp
         case .diaper(let diaper): return diaper.timestamp
         case .pump(let pump): return pump.timestamp
         case .sleep(let sleep): return sleep.startDate
@@ -392,6 +410,7 @@ enum TimelineItem: Identifiable {
     var event: NewbornEvent {
         switch self {
         case .feed: return .feed
+        case .solids: return .solids
         case .diaper: return .diaper
         case .pump: return .pump
         case .sleep: return .sleep
@@ -401,6 +420,7 @@ enum TimelineItem: Identifiable {
     var loggedByName: String? {
         switch self {
         case .feed(let feed): return feed.loggedByName
+        case .solids(let meal): return meal.loggedByName
         case .diaper(let diaper): return diaper.loggedByName
         case .pump(let pump): return pump.loggedByName
         case .sleep(let sleep): return sleep.loggedByName
@@ -410,6 +430,7 @@ enum TimelineItem: Identifiable {
     @MainActor var summary: String {
         switch self {
         case .feed(let feed): return feed.timelineSummary
+        case .solids(let meal): return meal.timelineSummary
         case .diaper(let diaper): return diaper.timelineSummary
         case .pump(let pump): return pump.timelineSummary
         case .sleep(let sleep): return sleep.timelineSummary
@@ -420,16 +441,18 @@ enum TimelineItem: Identifiable {
 // MARK: - Sheet
 
 private enum TimelineSheet: Identifiable {
-    case createFeed, createDiaper, createPump, createSleep
-    case editFeed(Feed), editDiaper(Diaper), editPump(Pump), editSleep(Sleep)
+    case createFeed, createSolids, createDiaper, createPump, createSleep
+    case editFeed(Feed), editSolids(SolidMeal), editDiaper(Diaper), editPump(Pump), editSleep(Sleep)
 
     var id: String {
         switch self {
         case .createFeed: return "create-feed"
+        case .createSolids: return "create-solids"
         case .createDiaper: return "create-diaper"
         case .createPump: return "create-pump"
         case .createSleep: return "create-sleep"
         case .editFeed(let feed): return "edit-feed-\(feed.id.uuidString)"
+        case .editSolids(let meal): return "edit-solids-\(meal.id.uuidString)"
         case .editDiaper(let diaper): return "edit-diaper-\(diaper.id.uuidString)"
         case .editPump(let pump): return "edit-pump-\(pump.id.uuidString)"
         case .editSleep(let sleep): return "edit-sleep-\(sleep.id.uuidString)"

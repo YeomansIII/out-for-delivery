@@ -3,9 +3,9 @@
 //  Out for Delivery
 //
 //  Newborn-mode home: an at-a-glance dashboard for the active baby (Epic 11). Shows
-//  the feed-on-demand countdown, the most recent feed / diaper / pump and how long
+//  the feed-on-demand countdown, the most recent feed / solids / diaper / pump and how long
 //  ago each was, today's totals, and one-tap quick-log actions. Recent tiles push to
-//  the per-type logs (feeds, diapers, pumps) where events are reviewed and edited.
+//  the per-type logs (feeds, solids, diapers, pumps) where events are reviewed and edited.
 //
 //  Visual language follows the design baseline but uses native iOS 26 SwiftUI:
 //  semantic tints over system materials, solid/legible cards for the medical numbers
@@ -142,6 +142,7 @@ private struct BabyDashboardView: View {
     @FetchRequest private var diapers: FetchedResults<Diaper>
     @FetchRequest private var pumps: FetchedResults<Pump>
     @FetchRequest private var sleeps: FetchedResults<Sleep>
+    @FetchRequest private var meals: FetchedResults<SolidMeal>
 
     private let openSchedule: () -> Void
 
@@ -149,7 +150,7 @@ private struct BabyDashboardView: View {
     @State private var nursing = NursingSession.shared
 
     private enum LogSheet: Identifiable {
-        case feed, nursing, diaper, pump, wakeTime
+        case feed, nursing, solids, diaper, pump, wakeTime
         var id: Self { self }
     }
 
@@ -162,6 +163,7 @@ private struct BabyDashboardView: View {
         _feeds = FetchRequest(sortDescriptors: newestFirst, predicate: predicate)
         _diapers = FetchRequest(sortDescriptors: newestFirst, predicate: predicate)
         _pumps = FetchRequest(sortDescriptors: newestFirst, predicate: predicate)
+        _meals = FetchRequest(sortDescriptors: newestFirst, predicate: predicate)
         // Sleep has no `timestamp`; it is a ranged event sorted by when it began.
         _sleeps = FetchRequest(
             sortDescriptors: [NSSortDescriptor(key: "startDate", ascending: false)],
@@ -240,6 +242,8 @@ private struct BabyDashboardView: View {
                 NursingTimerView(baby: baby)
             case .wakeTime:
                 ScheduleEditView(baby: baby, schedule: currentSchedule, target: .wake)
+            case .solids:
+                EditSolidMealView(creatingFor: baby) { SolidMealService.shared.addMeal(for: baby.id, $0) }
             case .diaper:
                 EditDiaperView(creating: .wet) { draft in
                     DiaperService.shared.addDiaper(
@@ -449,16 +453,28 @@ private struct BabyDashboardView: View {
     private var recentSection: some View {
         let visible = baby.visibleQuickActions
         let showFeed = visible.contains(.feed) || visible.contains(.nursing)
+        let showSolids = visible.contains(.solids)
         let showDiaper = visible.contains(.diaper)
         let showPump = visible.contains(.pump)
-        if showFeed || showDiaper || showPump {
+        let count = [showFeed, showSolids, showDiaper, showPump].count { $0 }
+        if count > 0 {
             VStack(alignment: .leading, spacing: 9) {
                 sectionLabel("Recent")
-                HStack(spacing: 9) {
+                // Four tiles are too narrow for one row, so they go two by two.
+                let columns = Array(repeating: GridItem(.flexible(), spacing: 9), count: count == 4 ? 2 : count)
+                LazyVGrid(columns: columns, spacing: 9) {
                     if showFeed {
                         NavigationLink { FeedDetailView(baby: baby) } label: {
                             RecentTile(event: .feed, title: "Last feed",
                                        timestamp: feeds.first?.timestamp, detail: feedDetail)
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    if showSolids {
+                        NavigationLink { SolidsListView(baby: baby) } label: {
+                            RecentTile(event: .solids, title: "Last solids",
+                                       timestamp: meals.first?.timestamp, detail: meals.first?.foodNames)
                         }
                         .buttonStyle(.plain)
                     }
@@ -591,6 +607,14 @@ private struct BabyDashboardView: View {
             cells.append(TotalCell(id: "feeds", value: "\(feedsToday)", label: "feeds"))
         }
 
+        if visible.contains(.solids) {
+            // Many days have no solids, so the column appears with the first meal.
+            let mealsToday = meals.filter { calendar.isDate($0.timestamp, inSameDayAs: now) }.count
+            if mealsToday > 0 {
+                cells.append(TotalCell(id: "solids", value: "\(mealsToday)", label: "solids"))
+            }
+        }
+
         if visible.contains(.diaper) {
             let todayDiapers = diapers.filter { calendar.isDate($0.timestamp, inSameDayAs: now) }
             cells.append(TotalCell(id: "wet", value: "\(todayDiapers.filter(\.isWet).count)", label: "wet"))
@@ -681,18 +705,24 @@ private struct BabyDashboardView: View {
                 sectionLabel("Log")
                 GlassEffectContainer(spacing: 10) {
                     VStack(spacing: 10) {
-                        if !buttons.isEmpty {
-                            HStack(spacing: 10) {
-                                ForEach(buttons) { action in
-                                    quickLogButton(action)
-                                }
-                            }
-                        }
+                        // Five buttons are too narrow for one row.
+                        let firstRow = buttons.count > 4 ? 3 : buttons.count
+                        quickLogRow(buttons.prefix(firstRow))
+                        quickLogRow(buttons.dropFirst(firstRow))
                         if visible.contains(.sleep) {
                             SleepToggleButton(babyID: baby.id, openSleep: currentSleep)
                         }
                     }
                 }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func quickLogRow(_ actions: ArraySlice<QuickAction>) -> some View {
+        if !actions.isEmpty {
+            HStack(spacing: 10) {
+                ForEach(actions) { quickLogButton($0) }
             }
         }
     }
@@ -726,6 +756,7 @@ private struct BabyDashboardView: View {
         switch action {
         case .feed: return .feed
         case .nursing: return .nursing
+        case .solids: return .solids
         case .diaper: return .diaper
         case .pump: return .pump
         case .sleep: return nil

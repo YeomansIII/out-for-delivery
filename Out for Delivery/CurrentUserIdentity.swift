@@ -29,6 +29,7 @@ extension Feed: CaregiverAttributable {}
 extension Diaper: CaregiverAttributable {}
 extension Pump: CaregiverAttributable {}
 extension Sleep: CaregiverAttributable {}
+extension SolidMeal: CaregiverAttributable {}
 
 @MainActor
 @Observable
@@ -125,7 +126,7 @@ final class CurrentUserIdentity {
     // MARK: - Names of other caregivers
 
     /// Every entity that carries `loggedByID` / `loggedByName` (see CaregiverAttributable).
-    private static let attributedEntities = ["Feed", "Diaper", "Pump", "Sleep", "Contraction"]
+    private static let attributedEntities = ["Feed", "Diaper", "Pump", "Sleep", "SolidMeal", "Contraction"]
 
     /// The name to show for a share participant: the name you chose for yourself, else
     /// the name a caregiver stamped on their own records (their chosen name), else the

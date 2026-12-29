@@ -11,10 +11,11 @@
 
 import SwiftUI
 
-/// The three newborn event types this build tracks, each with a consistent accent
+/// The newborn event types this build tracks, each with a consistent accent
 /// color and icon so a glance reads the same on the dashboard, editor, and lists.
 enum NewbornEvent: CaseIterable {
     case feed
+    case solids
     case diaper
     case pump
     case sleep
@@ -22,6 +23,7 @@ enum NewbornEvent: CaseIterable {
     var tint: Color {
         switch self {
         case .feed: return .orange
+        case .solids: return .brown
         case .diaper: return .green
         case .pump: return .pink
         case .sleep: return .indigo
@@ -31,6 +33,7 @@ enum NewbornEvent: CaseIterable {
     var symbolName: String {
         switch self {
         case .feed: return "drop.fill"
+        case .solids: return "fork.knife"
         case .diaper: return "humidity.fill"
         case .pump: return "waveform.path.ecg"
         case .sleep: return "moon.zzz.fill"
@@ -40,6 +43,7 @@ enum NewbornEvent: CaseIterable {
     var title: String {
         switch self {
         case .feed: return "Feed"
+        case .solids: return "Solids"
         case .diaper: return "Diaper"
         case .pump: return "Pump"
         case .sleep: return "Sleep"
@@ -54,6 +58,7 @@ enum NewbornEvent: CaseIterable {
 enum QuickAction: String, CaseIterable, Identifiable {
     case feed
     case nursing
+    case solids
     case diaper
     case pump
     case sleep
@@ -65,6 +70,7 @@ enum QuickAction: String, CaseIterable, Identifiable {
     var event: NewbornEvent {
         switch self {
         case .feed, .nursing: return .feed
+        case .solids: return .solids
         case .diaper: return .diaper
         case .pump: return .pump
         case .sleep: return .sleep

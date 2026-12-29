@@ -291,6 +291,10 @@ final class PersistenceController {
         sleep.name = "Sleep"
         sleep.managedObjectClassName = "Sleep"
 
+        let solidMeal = NSEntityDescription()
+        solidMeal.name = "SolidMeal"
+        solidMeal.managedObjectClassName = "SolidMeal"
+
         // CloudKit requires every attribute to be optional OR carry a default.
         // Non-optional Swift properties are backed by attributes with defaults so
         // a value is always present at read time.
@@ -405,6 +409,18 @@ final class PersistenceController {
         let sLoggedByID = attr("loggedByID", .stringAttributeType)
         let sLoggedByName = attr("loggedByName", .stringAttributeType)
 
+        // Solid-food meal (Epic 18). New entity — promote the CloudKit schema Dev→Prod
+        // before release.
+        let mId = attr("id", .UUIDAttributeType)
+        let mBabyID = attr("babyID", .UUIDAttributeType)
+        let mTimestamp = attr("timestamp", .dateAttributeType, optional: false, defaultValue: epoch)
+        let mFoods = attr("foodsRaw", .stringAttributeType)
+        let mLiking = attr("likingRaw", .stringAttributeType)
+        let mReactions = attr("reactionsRaw", .stringAttributeType)
+        let mNote = attr("note", .stringAttributeType)
+        let mLoggedByID = attr("loggedByID", .stringAttributeType)
+        let mLoggedByName = attr("loggedByName", .stringAttributeType)
+
         // Relationships (every relationship optional, with an inverse — CloudKit rules).
         func toMany(_ name: String, _ dest: NSEntityDescription) -> NSRelationshipDescription {
             let r = NSRelationshipDescription()
@@ -457,6 +473,12 @@ final class PersistenceController {
         bSleeps.inverseRelationship = sBaby
         sBaby.inverseRelationship = bSleeps
 
+        // Baby 1—* SolidMeal (cascade from the share root, like feeds).
+        let bSolidMeals = toMany("solidMeals", solidMeal)
+        let mBaby = toOne("baby", baby)
+        bSolidMeals.inverseRelationship = mBaby
+        mBaby.inverseRelationship = bSolidMeals
+
         laborLog.properties = [llId, llCreatedAt, llContractions]
         contraction.properties = [cId, cStart, cEnd, cNewSession, cLoggedByID, cLoggedByName, cLaborLog]
         baby.properties = [bId, bName, bBirth, bArchived, bCreated, bReminderOn, bInterval, bAlarmID, bReminderAck,
@@ -465,13 +487,14 @@ final class PersistenceController {
                            bDefaultBottleVol, bDefaultBottleContent, bDefaultFeedKind,
                            bHiddenQuickActions,
                            bDailyIntakeMin, bDailyIntakeMax, bScheduleSettings, bScheduleDay,
-                           bFeeds, bDiapers, bPumps, bSleeps]
+                           bFeeds, bDiapers, bPumps, bSleeps, bSolidMeals]
         feed.properties = [fId, fBabyID, fTimestamp, fKind, fVolume, fLeft, fRight, fNote, fBottleContent, fLoggedByID, fLoggedByName, fBaby]
         diaper.properties = [dId, dBabyID, dTimestamp, dKind, dColor, dConsistency, dNote, dLoggedByID, dLoggedByName, dBaby]
         pump.properties = [pId, pBabyID, pTimestamp, pLeft, pRight, pCombined, pDuration, pNote, pLoggedByID, pLoggedByName, pBaby]
         sleep.properties = [sId, sBabyID, sStart, sEnd, sNote, sLoggedByID, sLoggedByName, sBaby]
+        solidMeal.properties = [mId, mBabyID, mTimestamp, mFoods, mLiking, mReactions, mNote, mLoggedByID, mLoggedByName, mBaby]
 
-        model.entities = [laborLog, contraction, baby, feed, diaper, pump, sleep]
+        model.entities = [laborLog, contraction, baby, feed, diaper, pump, sleep, solidMeal]
         return model
     }
 }

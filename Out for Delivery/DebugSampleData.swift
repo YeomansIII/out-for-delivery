@@ -150,6 +150,7 @@ enum DebugSampleData {
         guard let baby = existingSampleBaby(in: context) else { return }
         for feed in FeedService.shared.feeds(for: baby.id) { context.delete(feed) }
         for sleep in SleepService.shared.sleeps(for: baby.id) { context.delete(sleep) }
+        for meal in SolidMealService.shared.meals(for: baby.id) { context.delete(meal) }
         context.delete(baby)
         try? context.save()
     }

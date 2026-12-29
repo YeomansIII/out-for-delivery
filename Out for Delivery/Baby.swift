@@ -95,6 +95,9 @@ final class Baby: NSManagedObject, Identifiable {
     /// This baby's sleep sessions. Children of the baby's share root (cascade delete).
     @NSManaged var sleeps: NSSet?
 
+    /// This baby's solid-food meals. Children of the baby's share root (cascade delete).
+    @NSManaged var solidMeals: NSSet?
+
     static func fetchRequest() -> NSFetchRequest<Baby> {
         NSFetchRequest<Baby>(entityName: "Baby")
     }

@@ -104,8 +104,8 @@ struct BabyPreferencesView: View {
 
     // MARK: - Home quick actions (story 16.11)
 
-    /// Chooses which event types the baby's Home screen carries — the quick-log button,
-    /// the Recent tile, and the daily total together. A caregiver who never pumps, never
+    /// Chooses which event types the baby's Home screen carries, one tile
+    /// each. A caregiver who never pumps, never
     /// nurses, or does not track sleep can take that type off the screen completely.
     private var quickActionSection: some View {
         Section {
@@ -122,7 +122,7 @@ struct BabyPreferencesView: View {
         } header: {
             Text("Show on Home")
         } footer: {
-            Text("Choose what \(baby.name)'s Home screen shows. Hiding an action removes its quick-log button, its Recent tile, and its daily total. Logged records stay, and Timeline → Add past can still log every type.")
+            Text("Choose what \(baby.name)'s Home screen shows. Hiding one removes its tile. Logged records stay, and Timeline → Add past can still log every type.")
         }
     }
 

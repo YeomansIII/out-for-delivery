@@ -88,7 +88,11 @@ struct ScheduleView: View {
                     if let nap = schedule.assumedActiveNap {
                         card {
                             VStack(alignment: .leading, spacing: 12) {
-                                if let choice = schedule.napChoice { NapChoiceRows(choice: choice) }
+                                if let choice = schedule.napChoice {
+                                    NapChoiceRows(choice: choice)
+                                } else if let reason = schedule.reason {
+                                    Text(reason).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                                }
                                 AssumedNapButtons(baby: baby, schedule: schedule, nap: nap)
                             }
                         }

@@ -3,9 +3,9 @@
 //  Out for Delivery
 //
 //  Newborn-mode home: an at-a-glance dashboard for the active baby (Epic 11). Shows
-//  the feed-on-demand countdown, the most recent feed / solids / diaper / pump and how long
-//  ago each was, today's totals, and one-tap quick-log actions. Recent tiles push to
-//  the per-type logs (feeds, solids, diapers, pumps) where events are reviewed and edited.
+//  what comes next, the feed-on-demand countdown, and one tile per activity (ActivityTile)
+//  with the time since the last one and a button to log another. A tile pushes to that
+//  activity's log, where events are reviewed and edited.
 //
 //  Visual language follows the design baseline but uses native iOS 26 SwiftUI:
 //  semantic tints over system materials, solid/legible cards for the medical numbers
@@ -146,6 +146,8 @@ private struct BabyDashboardView: View {
 
     private let openSchedule: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     @State private var sheet: LogSheet?
     @State private var nursing = NursingSession.shared
 
@@ -203,8 +205,7 @@ private struct BabyDashboardView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 18) {
-                header
+            VStack(spacing: 12) {
                 scheduleCard
                 if nursingInProgress {
                     nursingCard
@@ -212,16 +213,14 @@ private struct BabyDashboardView: View {
                 if reminderIsArmed {
                     reminderCard
                 }
-                feedTurnCard
-                recentSection
+                activityTiles
                 intakeCard
-                totalsCard
-                quickLogSection
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
         }
         .background(Color(.systemGroupedBackground))
+        .navigationSubtitle(baby.ageDescription)
         .sheet(item: $sheet) { which in
             switch which {
             case .feed:
@@ -269,30 +268,6 @@ private struct BabyDashboardView: View {
                 }
             }
         }
-    }
-
-    // MARK: Header
-
-    private var header: some View {
-        HStack(spacing: 12) {
-            Text(initial)
-                .font(.title3.weight(.semibold).monospaced())
-                .frame(width: 46, height: 46)
-                .background(NewbornEvent.feed.tint.opacity(0.18), in: .circle)
-                .foregroundStyle(NewbornEvent.feed.tint)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(baby.name)
-                    .font(.largeTitle.weight(.bold))
-                Text(baby.ageDescription)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-        }
-    }
-
-    private var initial: String {
-        String(baby.name.first.map(String.init) ?? "?").uppercased()
     }
 
     // MARK: Schedule
@@ -405,125 +380,151 @@ private struct BabyDashboardView: View {
         return String(format: "%d:%02d", m, s)
     }
 
-    // MARK: Feeding turn
+    // MARK: Activities
 
-    /// Whose turn it is to feed next, for a shared baby (see FeedRotation). Shows only
-    /// while feeds are a visible quick action. Informational only: it never alerts.
-    @ViewBuilder
-    private var feedTurnCard: some View {
-        let visible = baby.visibleQuickActions
-        if visible.contains(.feed) || visible.contains(.nursing),
-           let next = FeedRotation.nextCaregiver(for: baby, feeds: Array(feeds)) {
-            HStack(spacing: 12) {
-                Image(systemName: "person.2.fill")
-                    .font(.subheadline)
-                    .frame(width: 30, height: 30)
-                    .background(NewbornEvent.feed.tint.opacity(0.18), in: .rect(cornerRadius: 9))
-                    .foregroundStyle(NewbornEvent.feed.tint)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("\(FeedRotation.turnLabel(for: next)) to feed next")
-                        .font(.subheadline.weight(.semibold))
-                    if let lastFedBy {
-                        Text("\(lastFedBy) fed last")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+    /// One tile for each activity this baby shows (story 16.11), two to a row. An odd one
+    /// out takes a whole row. Hiding an activity only affects Home: the Timeline's "Add
+    /// past" menu still logs every type.
+    private var activityTiles: some View {
+        TimelineView(.everyMinute) { context in
+            // An event logged seconds ago must not count as the future.
+            let now = max(context.date, Date())
+            let actions = baby.visibleQuickActions
+            let perRow = typeSize.isAccessibilitySize ? 1 : 2
+            VStack(spacing: 10) {
+                ForEach(Array(stride(from: 0, to: actions.count, by: perRow)), id: \.self) { start in
+                    HStack(spacing: 10) {
+                        ForEach(actions[start..<min(start + perRow, actions.count)]) { tile($0, now: now) }
                     }
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(14)
-            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 18))
-            .accessibilityElement(children: .combine)
-        }
-    }
-
-    /// Who did the latest feed, as "You" or their name. nil when it is not recorded.
-    private var lastFedBy: String? {
-        guard let feed = feeds.first else { return nil }
-        if let id = feed.loggedByID, id == CurrentUserIdentity.shared.currentLoggedByID { return "You" }
-        return feed.loggedByName?.nonEmpty
-    }
-
-    // MARK: Recent tiles
-
-    /// A tile shows only while its type is still a visible quick action (story 16.11),
-    /// so hiding what you don't track clears it from Recent too. Feeds keep their tile
-    /// while *either* Feed or Nursing shows, because both log the same record.
-    @ViewBuilder
-    private var recentSection: some View {
-        let visible = baby.visibleQuickActions
-        let showFeed = visible.contains(.feed) || visible.contains(.nursing)
-        let showSolids = visible.contains(.solids)
-        let showDiaper = visible.contains(.diaper)
-        let showPump = visible.contains(.pump)
-        let count = [showFeed, showSolids, showDiaper, showPump].count { $0 }
-        if count > 0 {
-            VStack(alignment: .leading, spacing: 9) {
-                sectionLabel("Recent")
-                // Four tiles are too narrow for one row, so they go two by two.
-                let columns = Array(repeating: GridItem(.flexible(), spacing: 9), count: count == 4 ? 2 : count)
-                LazyVGrid(columns: columns, spacing: 9) {
-                    if showFeed {
-                        NavigationLink { FeedDetailView(baby: baby) } label: {
-                            RecentTile(event: .feed, title: "Last feed",
-                                       timestamp: feeds.first?.timestamp, detail: feedDetail)
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    if showSolids {
-                        NavigationLink { SolidsListView(baby: baby) } label: {
-                            RecentTile(event: .solids, title: "Last solids",
-                                       timestamp: meals.first?.timestamp, detail: meals.first?.foodNames)
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    if showDiaper {
-                        NavigationLink { DiaperListView(baby: baby) } label: {
-                            RecentTile(event: .diaper, title: "Last change",
-                                       timestamp: diapers.first?.timestamp, detail: diaperDetail)
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    if showPump {
-                        NavigationLink { PumpListView(baby: baby) } label: {
-                            RecentTile(event: .pump, title: "Last pump",
-                                       timestamp: pumps.first?.timestamp, detail: pumpDetail)
-                        }
-                        .buttonStyle(.plain)
-                    }
+                    // Gives both tiles the height of the taller one.
+                    .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
     }
 
-    private var feedDetail: String? {
-        guard let feed = feeds.first else { return nil }
-        switch feed.feedKind {
-        case .bottle:
-            let amount = feed.volume.map { unit.formatted(fromMilliliters: $0) }
-            switch (amount, feed.bottle?.label.lowercased()) {
-            case let (amount?, content?): return "\(amount) · \(content)"
-            case let (amount?, nil): return amount
-            case let (nil, content?): return content
-            case (nil, nil): return "Bottle"
-            }
-        case .breast:
-            if let minutes = feed.nursingMinutes { return "\(minutes) min" }
-            return "Nursing"
-        case .unspecified:
-            return nil
+    @ViewBuilder
+    private func tile(_ action: QuickAction, now: Date) -> some View {
+        switch action {
+        case .feed:
+            ActivityTile(action: action, status: feedStatus(now: now), logSymbol: "plus", logLabel: "Log feed",
+                         onLog: { sheet = .feed }) { FeedDetailView(baby: baby) }
+        case .nursing:
+            ActivityTile(action: action, status: nursingStatus(now: now), logSymbol: "stopwatch.fill",
+                         logLabel: "Open nursing timer",
+                         onLog: { sheet = .nursing }) { FeedDetailView(baby: baby) }
+        case .solids:
+            ActivityTile(action: action, status: solidsStatus(now: now), logSymbol: "plus", logLabel: "Log solids",
+                         onLog: { sheet = .solids }) { SolidsListView(baby: baby) }
+        case .diaper:
+            ActivityTile(action: action, status: diaperStatus(now: now), logSymbol: "plus", logLabel: "Log diaper",
+                         onLog: { sheet = .diaper }) { DiaperListView(baby: baby) }
+        case .pump:
+            ActivityTile(action: action, status: pumpStatus(now: now), logSymbol: "plus", logLabel: "Log pump",
+                         onLog: { sheet = .pump }) { PumpListView(baby: baby) }
+        case .sleep:
+            let isAsleep = currentSleep != nil
+            ActivityTile(action: action, status: sleepStatus, logSymbol: isAsleep ? "sun.max.fill" : "moon.zzz.fill",
+                         logLabel: isAsleep ? "Log awake" : "Log asleep",
+                         onLog: toggleSleep) { BabyTimelineView(baby: baby, filter: .sleeps) }
         }
     }
 
-    private var diaperDetail: String? {
-        diapers.first?.diaperKind.label.lowercased()
+    /// The latest feed of any kind, because both kinds reset the time since the last feed.
+    private func feedStatus(now: Date) -> ActivityStatus {
+        guard let feed = feeds.first else { return ActivityStatus(value: "—", detail: nextTurn ?? "Not logged") }
+        return ActivityStatus(value: ActivityStatus.ago(feed.timestamp, now: now), detail: feedDetail(feed, turn: nextTurn))
     }
 
-    private var pumpDetail: String? {
-        pumps.first?.totalVolume.map { unit.formatted(fromMilliliters: $0) }
+    /// The latest nursing feed. Carries the feeding turn only when the Feed tile is hidden.
+    private func nursingStatus(now: Date) -> ActivityStatus {
+        let turn = baby.visibleQuickActions.contains(.feed) ? nil : nextTurn
+        guard let feed = feeds.first(where: { $0.feedKind == .breast }) else {
+            return ActivityStatus(value: "—", detail: turn ?? "Not logged")
+        }
+        return ActivityStatus(value: ActivityStatus.ago(feed.timestamp, now: now), detail: feedDetail(feed, turn: turn))
+    }
+
+    /// Whose turn it is to feed, for a shared baby (see FeedRotation), e.g. "Sam's turn next".
+    private var nextTurn: String? {
+        FeedRotation.nextCaregiver(for: baby, feeds: Array(feeds)).map { "\(FeedRotation.turnLabel(for: $0)) next" }
+    }
+
+    /// The amount or length, then whose turn is next, or what was in the bottle.
+    private func feedDetail(_ feed: Feed, turn: String?) -> String? {
+        let parts: [String?] = switch feed.feedKind {
+        case .bottle: [feed.volume.map { unit.formatted(fromMilliliters: $0) } ?? "Bottle", turn ?? feed.bottle?.label.lowercased()]
+        case .breast: [feed.nursingMinutes.map { "\($0) min nursing" } ?? "Nursing", turn]
+        case .unspecified: [turn]
+        }
+        let known = parts.compactMap(\.self)
+        return known.isEmpty ? nil : known.joined(separator: " · ")
+    }
+
+    private func solidsStatus(now: Date) -> ActivityStatus {
+        guard let meal = meals.first else { return .notLogged }
+        return ActivityStatus(value: ActivityStatus.ago(meal.timestamp, now: now), detail: meal.foodNames)
+    }
+
+    /// The last change, with today's wet and dirty counts.
+    private func diaperStatus(now: Date) -> ActivityStatus {
+        guard let last = diapers.first else { return .notLogged }
+        let today = diapers.prefix { Calendar.current.isDate($0.timestamp, inSameDayAs: now) }
+        let counts = "\(today.count(where: \.isWet)) wet, \(today.count(where: \.isDirty)) dirty today"
+        return ActivityStatus(value: ActivityStatus.ago(last.timestamp, now: now), detail: counts)
+    }
+
+    /// The last pump, with today's total.
+    private func pumpStatus(now: Date) -> ActivityStatus {
+        guard let last = pumps.first else { return .notLogged }
+        let today = pumps
+            .prefix { Calendar.current.isDate($0.timestamp, inSameDayAs: now) }
+            .reduce(0.0) { $0 + ($1.totalVolume ?? 0) }
+        return ActivityStatus(value: ActivityStatus.ago(last.timestamp, now: now),
+                              detail: "\(unit.formatted(fromMilliliters: today)) today")
+    }
+
+    private var sleepStatus: ActivityStatus {
+        let schedule = currentSchedule
+        func since(_ word: String, _ date: Date, _ detail: String? = nil) -> ActivityStatus {
+            ActivityStatus(value: "\(word) \(TimeFormatting.elapsedShort(schedule.now.timeIntervalSince(date)))",
+                           detail: detail ?? "since \(TimeFormatting.clock(date))")
+        }
+        if let open = currentSleep { return since("Asleep", open.startDate) }
+        if baby.showsSchedule, let plan = schedule.plan {
+            // With the schedule on, sleep nobody logged is assumed to go to plan, so the
+            // last logged sleep alone would be wrong here.
+            if let nap = schedule.assumedActiveNap {
+                return ActivityStatus(value: "Nap \(nap.number)", detail: "Going by the plan")
+            }
+            if schedule.log.nightStart != nil, schedule.log.nightIsAssumed {
+                return ActivityStatus(value: "Asleep", detail: "Going by the plan")
+            }
+            if schedule.log.nightStart == nil,
+               let woke = plan.naps.last(where: { $0.state == .done })?.end ?? schedule.log.wake {
+                return since("Awake", woke)
+            }
+        }
+        // An end from days ago means sleep is not being logged, not that the baby is awake.
+        guard let woke = sleeps.first?.endDate, schedule.now.timeIntervalSince(woke) < 86_400 else { return .notLogged }
+        return since("Awake", woke, baby.showsSchedule ? nil : sleptTodayText(now: schedule.now))
+    }
+
+    /// Logged sleep that falls on today, e.g. "3h 5m slept today". nil when there is none.
+    private func sleptTodayText(now: Date) -> String? {
+        let startOfDay = Calendar.current.startOfDay(for: now)
+        let slept = sleeps.reduce(0.0) { total, sleep in
+            total + max(0, (sleep.endDate ?? now).timeIntervalSince(max(sleep.startDate, startOfDay)))
+        }
+        return slept > 0 ? "\(TimeFormatting.elapsedShort(slept)) slept today" : nil
+    }
+
+    private func toggleSleep() {
+        if currentSleep != nil {
+            SleepService.shared.endSleep(for: baby.id)
+        } else {
+            SleepService.shared.startSleep(for: baby.id)
+        }
     }
 
     // MARK: Daily intake
@@ -583,192 +584,6 @@ private struct BabyDashboardView: View {
         case .above(let over): return "\(unit.formatted(fromMilliliters: over)) above range"
         }
     }
-
-    // MARK: Daily totals
-
-    /// One figure in the totals strip.
-    private struct TotalCell: Identifiable {
-        let id: String
-        let value: String
-        let label: String
-    }
-
-    /// Today's totals, limited to the types still visible on this baby's Home screen
-    /// (story 16.11) so a hidden action leaves no leftover column. Feeds count while
-    /// *either* Feed or Nursing shows, because both log the same record.
-    private var todaysTotals: [TotalCell] {
-        let visible = baby.visibleQuickActions
-        let calendar = Calendar.current
-        let now = Date()
-        var cells: [TotalCell] = []
-
-        if visible.contains(.feed) || visible.contains(.nursing) {
-            let feedsToday = feeds.filter { calendar.isDate($0.timestamp, inSameDayAs: now) }.count
-            cells.append(TotalCell(id: "feeds", value: "\(feedsToday)", label: "feeds"))
-        }
-
-        if visible.contains(.solids) {
-            // Many days have no solids, so the column appears with the first meal.
-            let mealsToday = meals.filter { calendar.isDate($0.timestamp, inSameDayAs: now) }.count
-            if mealsToday > 0 {
-                cells.append(TotalCell(id: "solids", value: "\(mealsToday)", label: "solids"))
-            }
-        }
-
-        if visible.contains(.diaper) {
-            let todayDiapers = diapers.filter { calendar.isDate($0.timestamp, inSameDayAs: now) }
-            cells.append(TotalCell(id: "wet", value: "\(todayDiapers.filter(\.isWet).count)", label: "wet"))
-            cells.append(TotalCell(id: "dirty", value: "\(todayDiapers.filter(\.isDirty).count)", label: "dirty"))
-        }
-
-        if visible.contains(.pump) {
-            let pumped = pumps
-                .filter { calendar.isDate($0.timestamp, inSameDayAs: now) }
-                .reduce(0.0) { $0 + ($1.totalVolume ?? 0) }
-            cells.append(TotalCell(id: "pumped",
-                                   value: unit.inputString(fromMilliliters: pumped),
-                                   label: "\(unit.abbreviation) pumped"))
-        }
-
-        if visible.contains(.sleep) {
-            // Time asleep today: an in-progress sleep counts up to now; a sleep spanning
-            // midnight contributes only the portion falling on today.
-            let startOfDay = calendar.startOfDay(for: now)
-            let endOfDay = calendar.date(byAdding: .day, value: 1, to: startOfDay) ?? now
-            let sleptToday = sleeps.reduce(0.0) { total, sleep in
-                let segStart = max(sleep.startDate, startOfDay)
-                let segEnd = min(sleep.endDate ?? now, endOfDay)
-                return total + max(0, segEnd.timeIntervalSince(segStart))
-            }
-            // With the schedule on, unlogged naps are assumed, so "0m" would be wrong.
-            if sleptToday > 0 || !baby.showsSchedule {
-                cells.append(TotalCell(id: "slept",
-                                       value: sleptToday > 0 ? TimeFormatting.elapsedShort(sleptToday) : "0m",
-                                       label: "slept"))
-            }
-        }
-
-        return cells
-    }
-
-    @ViewBuilder
-    private var totalsCard: some View {
-        let cells = todaysTotals
-        if !cells.isEmpty {
-            HStack(spacing: 0) {
-                ForEach(Array(cells.enumerated()), id: \.element.id) { index, cell in
-                    if index > 0 { totalsDivider }
-                    totalCell(cell.value, cell.label)
-                }
-            }
-            .padding(.vertical, 14)
-            .frame(maxWidth: .infinity)
-            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
-        }
-    }
-
-    private func totalCell(_ value: String, _ label: String) -> some View {
-        VStack(spacing: 3) {
-            Text(value)
-                .font(.title3.weight(.semibold).monospacedDigit())
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-            Text(label)
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, 2)
-    }
-
-    private var totalsDivider: some View {
-        Rectangle()
-            .fill(Color(.separator))
-            .frame(width: 1, height: 28)
-    }
-
-    // MARK: Quick log
-
-    /// The quick-log row, carrying only the actions this baby shows (story 16.11).
-    /// Hiding every action drops the section entirely; the Timeline's "Add past" menu
-    /// still logs any type.
-    @ViewBuilder
-    private var quickLogSection: some View {
-        let visible = baby.visibleQuickActions
-        // Sleep is a stateful full-width toggle rather than a "log an event" button, so
-        // it keeps its own row below the others.
-        let buttons = visible.filter { $0 != .sleep }
-        if !visible.isEmpty {
-            VStack(alignment: .leading, spacing: 9) {
-                sectionLabel("Log")
-                GlassEffectContainer(spacing: 10) {
-                    VStack(spacing: 10) {
-                        // Five buttons are too narrow for one row.
-                        let firstRow = buttons.count > 4 ? 3 : buttons.count
-                        quickLogRow(buttons.prefix(firstRow))
-                        quickLogRow(buttons.dropFirst(firstRow))
-                        if visible.contains(.sleep) {
-                            SleepToggleButton(babyID: baby.id, openSleep: currentSleep)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func quickLogRow(_ actions: ArraySlice<QuickAction>) -> some View {
-        if !actions.isEmpty {
-            HStack(spacing: 10) {
-                ForEach(actions) { quickLogButton($0) }
-            }
-        }
-    }
-
-    /// One quick-log button. Nursing opens the live timer (story 8.1); the rest open a
-    /// create editor for their type.
-    private func quickLogButton(_ action: QuickAction) -> some View {
-        Button {
-            sheet = logSheet(for: action)
-        } label: {
-            VStack(spacing: 8) {
-                Image(systemName: action.symbolName)
-                    .font(.title2)
-                Text(action.title)
-                    .font(.headline)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 14)
-        }
-        .buttonStyle(.glassProminent)
-        .tint(action.tint)
-        .accessibilityHint(action == .nursing
-                           ? "Opens the live nursing timer"
-                           : "Opens a new \(action.title.lowercased()) to log")
-    }
-
-    /// The sheet a quick action presents. Sleep has none — it is the stateful toggle.
-    private func logSheet(for action: QuickAction) -> LogSheet? {
-        switch action {
-        case .feed: return .feed
-        case .nursing: return .nursing
-        case .solids: return .solids
-        case .diaper: return .diaper
-        case .pump: return .pump
-        case .sleep: return nil
-        }
-    }
-
-    private func sectionLabel(_ text: String) -> some View {
-        Text(text.uppercased())
-            .font(.caption.weight(.bold))
-            .foregroundStyle(.secondary)
-            .padding(.leading, 2)
-    }
 }
 
 // MARK: - Intake fill bar
@@ -810,48 +625,5 @@ private struct IntakeBar: View {
             .clipShape(.capsule)
         }
         .animation(.easeOut(duration: 0.3), value: totalML)
-    }
-}
-
-// MARK: - Recent tile
-
-private struct RecentTile: View {
-    let event: NewbornEvent
-    let title: String
-    let timestamp: Date?
-    let detail: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Image(systemName: event.symbolName)
-                .font(.subheadline)
-                .frame(width: 30, height: 30)
-                .background(event.tint.opacity(0.18), in: .rect(cornerRadius: 9))
-                .foregroundStyle(event.tint)
-
-            Text(title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-
-            if let timestamp {
-                TimelineView(.periodic(from: .now, by: 60)) { context in
-                    Text(TimeFormatting.elapsedShort(context.date.timeIntervalSince(timestamp)))
-                        .font(.title3.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(.primary)
-                }
-            } else {
-                Text("—")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-            }
-
-            Text(detail ?? "Not logged")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 18))
     }
 }

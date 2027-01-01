@@ -17,10 +17,14 @@ final class SolidsUITests: XCTestCase {
         app.launchArguments = ["-ResetSampleData", "-SeedSampleSchedule", "feedsOnly", "-ScheduleNow", "13:30"]
         app.launch()
 
-        let log = app.buttons.matching(NSPredicate(format: "label == 'Solids'")).firstMatch
+        let log = app.buttons["Log solids"]
         XCTAssertTrue(log.waitForExistence(timeout: 15))
-        app.swipeUp()
-        capture(app, "solids-home-buttons")
+        // Every log button is on the first screen, above the tab bar.
+        let tabBar = app.buttons["Timeline"].frame.minY
+        for name in ["Log feed", "Open nursing timer", "Log solids", "Log diaper", "Log pump", "Log asleep"] {
+            XCTAssertLessThan(app.buttons[name].frame.maxY, tabBar, "\(name) should not need scrolling")
+        }
+        capture(app, "home")
         log.tap()
 
         let field = app.textFields["foodField"]
@@ -48,9 +52,8 @@ final class SolidsUITests: XCTestCase {
         capture(app, "solids-editor")
         save.tap()
 
-        let tile = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Last solids'")).firstMatch
+        let tile = app.buttons["Solids, Just now, Peanut butter, Banana, Egg"]
         XCTAssertTrue(tile.waitForExistence(timeout: 5))
-        app.swipeDown()
         capture(app, "solids-home")
         tile.tap()
         let meal = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Peanut butter, Banana, Egg'")).firstMatch

@@ -181,6 +181,8 @@ The lowest-friction feature; matters clinically in the newborn weeks for confirm
 
 The home screen of newborn mode, tying every feature together.
 
+> **Implementation note (2027-01-01):** Home was simplified so every log button fits on the first screen. The recent tiles, log buttons, daily-totals row, turn card, and name header became one `ActivityTile` per activity: the time since the last one, a short detail, and a round log button, with the history behind the tile. Today's wet/dirty counts and pumped total are in their tiles, and the number of feeds is in Insights. The "Next up" card keeps the next event and the day strip; the full list, the reason the plan changed, and the nap advice are in the Schedule tab.
+
 11.1. As a caregiver, I want a dashboard summarizing the most recent activity (e.g. last feed, last diaper, last pump and how long ago each was), so that I can assess the baby's status at a glance.
 
 11.2. As a caregiver, I want quick-action buttons on the dashboard to start a feed, log a diaper, or log a pump, so that I can record common events without digging through menus.
@@ -269,7 +271,7 @@ Every baby settles into typical volumes, durations, and content, and a caregiver
 
 16.10. ✅ As a caregiver, I want a baby's presets and defaults to sync across all caregivers on the shared dataset (Epic 13), so that everyone logs against the same quick-selects. *(Presets stored on the `Baby` model so they ride the existing share.)*
 
-16.11. ✅ As a caregiver, I want to hide the event types I don't use (e.g. Pump when I never pump, Nursing when I bottle-feed only, or Sleep and Diaper when I don't track them), so that the Home screen carries only my routine. *(`QuickAction` in `NewbornStyle`; hidden set stored on `Baby.hiddenQuickActionsRaw` and toggled in `BabyPreferencesView` → **Show on Home**. Hiding a type drops its quick-log button, its Recent tile, and its daily-totals column together; the Feed tile/total survive while either Feed or Nursing shows, since both log the same record. Display-only: existing records stay, and Timeline → Add past still logs every type. An empty section — Log, Recent, or totals — is removed rather than left blank.)*
+16.11. ✅ As a caregiver, I want to hide the event types I don't use (e.g. Pump when I never pump, Nursing when I bottle-feed only, or Sleep and Diaper when I don't track them), so that the Home screen carries only my routine. *(`QuickAction` in `NewbornStyle`; hidden set stored on `Baby.hiddenQuickActionsRaw` and toggled in `BabyPreferencesView` → **Show on Home**. Hiding a type drops its tile. Display-only: existing records stay, and Timeline → Add past still logs every type.)*
 
 ## Epic 17 — Daily Schedule — *Built*
 

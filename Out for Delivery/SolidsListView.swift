@@ -3,7 +3,7 @@
 //  Out for Delivery
 //
 //  The solid-food log for one baby (Epic 18): every meal, and the foods and common
-//  allergens offered so far. Pushed from the "Last solids" tile on Home.
+//  allergens offered so far. Pushed from the Solids tile on Home.
 //
 
 import SwiftUI

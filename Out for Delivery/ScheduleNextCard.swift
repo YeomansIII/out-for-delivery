@@ -2,8 +2,9 @@
 //  ScheduleNextCard.swift
 //  Out for Delivery
 //
-//  The "Next up" card on Home: what comes next, the day at a glance, and why today's
-//  plan changed. Tapping it opens the Schedule tab. It informs and never alerts.
+//  The "Next up" card on Home: what comes next and the day at a glance. Tapping it opens
+//  the Schedule tab, which has the details and why the plan changed. It informs and never
+//  alerts.
 //
 
 import SwiftUI
@@ -22,7 +23,6 @@ struct ScheduleNextCard: View {
                     VStack(alignment: .leading, spacing: 12) {
                         headline(plan)
                         ScheduleStrip(schedule: schedule, plan: plan)
-                        details
                     }
                     .contentShape(.rect)
                 }
@@ -43,8 +43,8 @@ struct ScheduleNextCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 22))
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
     }
 
     // MARK: Headline
@@ -60,7 +60,7 @@ struct ScheduleNextCard: View {
                 title: "Nap \(nap.number), asleep \(TimeFormatting.elapsedShort(schedule.now.timeIntervalSince(nap.start)))",
                 detail: plan.wakeBy.map { "The plan has \(schedule.babyName) up around \(TimeFormatting.clock($0))" })
         } else if let next = schedule.upcoming.first {
-            row(kind: next.kind, title: next.title, detail: next.detail,
+            row(kind: next.kind, title: next.title, detail: following ?? next.detail,
                 time: TimeFormatting.clock(next.time),
                 wait: next.isDue ? "now" : "in \(TimeFormatting.elapsedShort(next.time.timeIntervalSince(schedule.now)))")
         } else {
@@ -100,36 +100,15 @@ struct ScheduleNextCard: View {
         .accessibilityElement(children: .combine)
     }
 
-    // MARK: What follows
-
-    @ViewBuilder
-    private var details: some View {
-        if schedule.activeNap != nil, let choice = schedule.napChoice {
-            Divider()
-            NapChoiceRows(choice: choice)
-        } else {
-            let later = schedule.upcoming.dropFirst(schedule.activeNap == nil ? 1 : 0).prefix(3)
-            if !later.isEmpty {
-                Divider()
-                VStack(spacing: 7) {
-                    ForEach(later) { event in
-                        HStack {
-                            Text(event.title)
-                            Spacer()
-                            Text(TimeFormatting.clock(event.time)).monospacedDigit()
-                        }
-                        .font(.subheadline)
-                        .accessibilityElement(children: .combine)
-                    }
-                }
-            }
-            if let reason = schedule.reason {
-                Divider()
-                Text(reason)
-                    .font(.footnote)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
+    /// What follows the next event, e.g. "Then feed at 16:15, bed at 19:30". The
+    /// Schedule tab has the whole list.
+    private var following: String? {
+        let later = schedule.upcoming.dropFirst()
+        guard let first = later.first else { return nil }
+        let bedtime = later.dropFirst().first { $0.id == "bedtime" }
+        let title = first.title.hasPrefix("Nap") ? first.title : first.title.lowercased()
+        let next = "Then \(title) at \(TimeFormatting.clock(first.time))"
+        return bedtime.map { "\(next), bed at \(TimeFormatting.clock($0.time))" } ?? next
     }
 }
 

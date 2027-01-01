@@ -46,9 +46,10 @@ final class ScheduleUITests: XCTestCase {
     @MainActor
     func testShortNapDay() throws {
         let app = launch("shortNap", at: "09:02")
-        XCTAssertTrue(text(app, containing: "Nap 1 was 45m").waitForExistence(timeout: 5))
+        XCTAssertTrue(text(app, containing: "Awake 2m").waitForExistence(timeout: 5))
         capture(app, "short-home")
         app.buttons["Schedule"].tap()
+        XCTAssertTrue(text(app, containing: "Nap 1 was 45m").waitForExistence(timeout: 5))
         XCTAssertTrue(text(app, containing: "Nap 2, \(clock(11, 30))").waitForExistence(timeout: 5))
         capture(app, "short-schedule")
 
@@ -63,9 +64,10 @@ final class ScheduleUITests: XCTestCase {
     @MainActor
     func testRunningNap() throws {
         let app = launch("napRunning", at: "14:06")
-        XCTAssertTrue(text(app, containing: "Up by \(clock(14, 55))").waitForExistence(timeout: 5))
+        XCTAssertTrue(text(app, containing: "Asleep 16m").waitForExistence(timeout: 5))
         capture(app, "running-home")
         app.buttons["Schedule"].tap()
+        XCTAssertTrue(text(app, containing: "Up by \(clock(14, 55))").waitForExistence(timeout: 5))
         XCTAssertTrue(text(app, containing: "Up later").waitForExistence(timeout: 5))
         capture(app, "running-schedule")
     }

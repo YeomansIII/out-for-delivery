@@ -29,7 +29,7 @@ stay in solid, legible cards with monospaced digits. See `CLAUDE.md` › Convent
 
 | # | Frame (design label) | Status | App code | Notes |
 |---|----------------------|--------|----------|-------|
-| 01 | Dashboard — status at a glance | ✅ | `NewbornModeView.swift` (`BabyDashboardView`, `RecentTile`), `NewbornStyle.swift` | Header, feed-reminder countdown card, recent feed/diaper/pump tiles, daily totals, quick-log buttons (Feed / Nursing timer / Diaper / Pump). The "Weight & growth" row is omitted (growth out of scope). |
+| 01 | Dashboard — status at a glance | ✅ | `NewbornModeView.swift` (`BabyDashboardView`), `ActivityTile.swift`, `NewbornStyle.swift` | "Next up" card, feed-reminder countdown card, and one tile per activity (Feed / Nursing / Solids / Diaper / Pump / Sleep), each with the time since the last one and its own log button, then the bottle-intake bar. This departs from the frame, which has separate recent tiles, totals, and log buttons: together they pushed the log buttons off the first screen. The "Weight & growth" row is omitted (growth out of scope). |
 | 02 | Log feed — bottle | ✅ | `EditFeedView.swift` | Bottle/Nursing segmented, big ± volume stepper with presets + ml/oz toggle, Formula/Breast milk, time, note, Save bar with attribution. |
 | 03 | Nursing timer — running | ✅ | `NursingTimerView.swift`, `NursingSession.swift` | Live tap-a-side timer (8.1), live per-side count-up (8.5) via `Text(timerInterval:)`, and start/switch/pause haptics (8.4) via `.sensoryFeedback`. Manual minutes-per-side steppers in `EditFeedView` remain the after-the-fact path (8.2). Stop & save commits one breast feed (rounded minutes per side). |
 | 04 | Log diaper | ✅ | `EditDiaperView.swift` | Wet/Dirty/Both, stool color swatches + consistency (dirty only), time, note. |
@@ -81,7 +81,7 @@ the Home tab, not in the bar (matching the design).
 - **Add a whole new event type** (e.g. sleep) → follow the diaper/pump pattern:
   model + enums → register entity & `Baby` relationship in `makeModel` →
   `XxxService` → `EditXxxView` (draft create/edit) → `XxxListView` (recent/edit/delete)
-  → a `NewbornEvent` case + a dashboard `RecentTile` and quick-log button.
+  → a `NewbornEvent` case + a `QuickAction` case with its `ActivityTile` on the dashboard.
 - **CloudKit schema:** new entities/attributes are additive. In the **Development**
   environment the container creates the new record types/fields automatically on first
   sync from an iCloud-signed device — no manual step (the `-InitializeCloudKitSchema`

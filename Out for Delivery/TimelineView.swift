@@ -10,7 +10,7 @@
 //
 //  Visual language follows the design baseline with native iOS 26 SwiftUI: solid,
 //  legible rows for the medical numbers (monospaced digits) and Liquid Glass on the
-//  filter chips, matching the dashboard's quick-log buttons.
+//  filter chips, matching the dashboard's log buttons.
 //
 
 import SwiftUI
@@ -24,10 +24,11 @@ struct BabyTimelineView: View {
     @FetchRequest private var sleeps: FetchedResults<Sleep>
     @FetchRequest private var meals: FetchedResults<SolidMeal>
 
-    @State private var filter: TimelineFilter = .all
+    @State private var filter: TimelineFilter
     @State private var sheet: TimelineSheet?
 
-    init(baby: Baby) {
+    init(baby: Baby, filter: TimelineFilter = .all) {
+        _filter = State(initialValue: filter)
         _baby = ObservedObject(wrappedValue: baby)
         let id = baby.id
         let newestFirst = [NSSortDescriptor(key: "timestamp", ascending: false)]
